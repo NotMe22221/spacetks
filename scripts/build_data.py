@@ -352,6 +352,12 @@ def encode_curve(meta, t, f, cx, cy, cad_days, t0):
 
 
 # ----------------------------------------------------------------- featured stars
+# Hosts where we compared the missions in the app and one shows the planets clearly better.
+# (Elsewhere the observation with the most predicted transits wins.)
+PREFER = {
+    "GJ 9827": "TESS", "K2-3": "TESS", "K2-33": "TESS", "K2-138": "TESS", "K2-229": "TESS", "K2-25": "TESS",
+}
+
 FEATURED = [
     # TESS / ground-survey classics
     "HD 209458", "HD 189733", "WASP-12", "WASP-18", "WASP-19", "WASP-33", "WASP-39", "WASP-43", "WASP-76",
@@ -567,7 +573,7 @@ def build_curves(cat, only=None):
         try:
             if kind == "host":
                 planets = by_host[x]
-                got = choose_and_fetch(x, planets, F, cat)
+                got = choose_and_fetch(x, planets, F, cat, PREFER.get(x))
                 if not got:
                     return None
                 mission, label, url, toff, buf = got
