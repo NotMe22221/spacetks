@@ -1,0 +1,46 @@
+# Keeps ExoHunter's planet catalog in step with the NASA Exoplanet Archive.
+# Browsers can't call the archive's API directly (it sends no CORS headers),
+# so this job queries it every night and commits data/catalog.json.
+# Light curves don't need this: the app streams them live from NASA MAST.
+name: Refresh NASA data
+
+on:
+  schedule:
+    - cron: "41 5 * * *"   # every night, 05:41 UTC
+  workflow_dispatch:
+    inputs:
+      curves:
+        description: "Also re-download the saved light curves (slow, ~10 min)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-nasa-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy
+      - name: Download the catalog from the NASA Exoplanet Archive
+        run: python scripts/build_data.py --catalog
+      - name: Download saved light curves from NASA MAST
+        if: ${{ inputs.curves }}
+        run: python scripts/build_data.py --curves
+      - name: Commit if NASA's data changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "No changes from NASA today."; exit 0; fi
+          git commit -m "Refresh NASA Exoplanet Archive data ($(date -u +%Y-%m-%d))"
+          git push

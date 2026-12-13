@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ExoHunter</title>
+<meta name="claude:search" content="ExoHunter is a mission-control style exoplanet hunting tool built on real NASA data: the full NASA Exoplanet Archive catalog plus TESS, Kepler and K2 light curves streamed live from MAST. Search any star or planet, tune a sensitivity slider that flags dips in the starlight, click a dip to see whether it is a planet transit or a false alarm like an eclipsing binary, and fold the data or run a period search. Dark starfield, glowing cyan charts, sky map and discovery timeline.">
+<meta name="description" content="Hunt for exoplanets in real NASA light curves. Live data from the NASA Exoplanet Archive and MAST.">
+<meta name="theme-color" content="#02060f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2300e5ff'/%3E%3Ccircle cx='21' cy='14' r='5' fill='%2302060f'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#02060f;--p:rgba(7,19,38,.78);--p2:rgba(9,25,48,.92);--ln:rgba(0,229,255,.15);--ln2:rgba(0,229,255,.4);--ink:#eaf6ff;--dim:#a2b6cf;--mut:#7189a6;--cy:#00e5ff;--cy2:#8cf5ff;--amb:#ffb547;--red:#ff5c72;--vio:#b493ff;--pink:#ff82c9;--hz:#43f0b4;--f1:"Exo 2",system-ui,sans-serif;--f2:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:84px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--f2);overflow-x:clip;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;z-index:-2;background:radial-gradient(1100px 650px at 88% -12%,rgba(0,120,255,.2),transparent 62%),radial-gradient(900px 620px at -12% 35%,rgba(110,70,255,.13),transparent 62%),radial-gradient(900px 520px at 50% 118%,rgba(0,229,255,.09),transparent 62%)}
+#sky{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+h1,h2,h3{font-family:var(--f1);line-height:1.08;margin:0;letter-spacing:.005em}
+h2{font-size:clamp(24px,2.6vw,32px);font-weight:700}
+h3{font-size:19px;font-weight:600}
+a{color:var(--cy2)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--cy);outline-offset:2px;border-radius:8px}
+.num{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wrap{max-width:1320px;margin:0 auto;padding-inline:clamp(14px,3vw,28px)}
+.scroll{overflow-x:auto;scrollbar-width:thin}
+.panel{background:var(--p);border:1px solid var(--ln);border-radius:18px;box-shadow:inset 0 1px 0 rgba(140,245,255,.06),0 24px 60px rgba(0,0,0,.42);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.pin{padding:clamp(16px,2vw,22px)}
+.ph{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;margin-bottom:14px}
+.ph h3{margin-right:auto}
+.hint{color:var(--dim);font-size:15px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--ln2);background:rgba(0,229,255,.08);font-weight:600;font-size:15.5px;transition:background .2s,border-color .2s,transform .15s,box-shadow .2s;white-space:nowrap}
+.btn:hover{background:rgba(0,229,255,.16);border-color:var(--cy);box-shadow:0 0 22px rgba(0,229,255,.18)}
+.btn:active{transform:translateY(1px)}
+.btn.pri{background:linear-gradient(180deg,#25eaff,#00b8d9);color:#012230;border-color:transparent;box-shadow:0 0 24px rgba(0,229,255,.35)}
+.btn.pri:hover{box-shadow:0 0 34px rgba(0,229,255,.55)}
+.btn.sm{min-height:38px;padding:0 12px;font-size:14.5px;border-radius:10px}
+.btn[disabled]{opacity:.45;cursor:default}
+.seg{display:inline-flex;border:1px solid var(--ln2);border-radius:12px;overflow:hidden}
+.seg button{min-height:40px;padding:0 13px;border:0;background:transparent;font-size:14.5px;font-weight:600;color:var(--dim)}
+.seg button[aria-pressed=true]{background:rgba(0,229,255,.18);color:var(--ink)}
+select{min-height:44px;border-radius:12px;border:1px solid var(--ln2);background:var(--p2);padding:0 34px 0 12px;font-size:15.5px;appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--cy) 50%),linear-gradient(135deg,var(--cy) 50%,transparent 50%);background-position:calc(100% - 18px) 19px,calc(100% - 13px) 19px;background-size:5px 5px;background-repeat:no-repeat;max-width:100%}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--c,var(--cy));box-shadow:0 0 10px var(--c,var(--cy));flex:none}
+@keyframes pulse{50%{opacity:.35}}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.rise{animation:rise .45s cubic-bezier(.2,.7,.2,1) both}
+
+/* header */
+header{position:sticky;top:0;z-index:40;background:linear-gradient(180deg,rgba(2,6,15,.95),rgba(2,6,15,.8));border-bottom:1px solid var(--ln);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.hd{display:flex;align-items:center;gap:8px 22px;min-height:66px;flex-wrap:wrap;padding-block:8px}
+.logo{display:flex;align-items:center;gap:10px;font-family:var(--f1);font-weight:800;font-size:27px;text-decoration:none;color:var(--ink);text-shadow:0 0 22px rgba(0,229,255,.5)}
+.logo b{color:var(--cy)}
+.stat{display:flex;gap:6px 18px;margin-left:auto;font-size:14.5px;color:var(--dim);flex-wrap:wrap;align-items:center}
+.stat .chip{display:inline-flex;align-items:center;gap:8px}
+.stat strong{color:var(--ink);font-family:var(--f1);font-weight:700;font-size:16.5px}
+.chip .dot{animation:pulse 1.8s infinite}
+.chip.off .dot{--c:var(--amb)}
+.chip.dead .dot{--c:var(--red);animation:none}
+#clock{font-family:var(--f1);font-weight:600;color:var(--cy2);font-size:16px;letter-spacing:.02em}
+@media(max-width:760px){header{position:relative}.stat{margin-left:0;font-size:13.5px;gap:4px 14px}.stat strong{font-size:15px}.logo{font-size:24px}#clock{display:none}}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:18px 40px;align-items:end;padding-block:30px 18px}
+.hero h1{font-size:clamp(34px,4.6vw,54px);font-weight:800;text-shadow:0 0 40px rgba(0,229,255,.32)}
+.hero h1 em{font-style:normal;color:var(--cy)}
+.hero p{color:var(--dim);font-size:18px;margin:12px 0 0;max-width:58ch}
+.search{position:relative}
+#q{width:100%;height:62px;border-radius:16px;border:1px solid rgba(0,229,255,.5);background:rgba(3,13,28,.92);padding:0 18px 0 54px;font-size:18.5px;box-shadow:0 0 0 4px rgba(0,229,255,.06),0 0 34px rgba(0,229,255,.14);transition:box-shadow .2s,border-color .2s}
+#q:focus{outline:none;border-color:var(--cy);box-shadow:0 0 0 4px rgba(0,229,255,.18),0 0 44px rgba(0,229,255,.28)}
+#q::placeholder{color:#6f88a6}
+.search>svg{position:absolute;left:19px;top:20px;pointer-events:none}
+#sugg{position:absolute;left:0;right:0;top:68px;z-index:30;list-style:none;margin:0;padding:6px;border-radius:16px;background:rgba(5,15,30,.98);border:1px solid var(--ln2);box-shadow:0 24px 60px rgba(0,0,0,.65);max-height:min(470px,62vh);overflow:auto}
+#sugg:empty{display:none}
+#sugg li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:11px;cursor:pointer;min-height:52px}
+#sugg li[aria-selected=true],#sugg li:hover{background:rgba(0,229,255,.11)}
+#sugg .t{font-weight:600;font-size:16.5px}
+#sugg .s{color:var(--dim);font-size:14px}
+#sugg .tag{margin-left:auto;font-size:12.5px;padding:3px 9px;border-radius:99px;border:1px solid var(--ln2);color:var(--cy2);white-space:nowrap;flex:none}
+#sugg .tag.no{color:var(--mut);border-color:rgba(113,137,166,.35)}
+#sugg .tag.fa{color:var(--red);border-color:rgba(255,92,114,.4)}
+.picks{grid-column:1/-1;display:flex;gap:8px;padding-bottom:4px;align-items:center}
+.pick{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 15px;border-radius:99px;border:1px solid var(--ln);background:rgba(6,18,34,.75);font-size:15px;transition:background .2s,border-color .2s,transform .2s}
+.pick:hover{background:rgba(0,229,255,.12);border-color:var(--cy);transform:translateY(-1px)}
+.pick small{color:var(--dim);font-size:13px}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr);padding-top:20px}.hero p{font-size:16.5px}}
+
+/* console grid */
+.grid{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:18px;align-items:start;padding-bottom:26px}
+.col{display:flex;flex-direction:column;gap:18px}
+@media(max-width:1040px){.grid{grid-template-columns:minmax(0,1fr)}.col{display:contents}#dossier{order:1}#lcp{order:2}#insp{order:3}#foldp{order:4}#planets{order:5}#factp{order:6}#orbitp{order:7}}
+
+/* dossier */
+.kind{display:inline-flex;align-items:center;gap:8px;font-size:14.5px;color:var(--cy2);font-weight:600}
+.kind.fa{color:var(--red)}.kind.fa .dot{--c:var(--red)}
+.kind.st{color:var(--amb)}.kind.st .dot{--c:var(--amb)}
+#tname{font-size:clamp(32px,3.4vw,42px);font-weight:800;margin:6px 0 2px;text-shadow:0 0 28px rgba(0,229,255,.3);overflow-wrap:anywhere}
+.alt{color:var(--dim);font-size:14.5px;overflow-wrap:anywhere}
+.starrow{display:flex;gap:16px;align-items:center;margin:16px 0 4px}
+.starviz{width:84px;height:84px;flex:none;position:relative}
+.starviz i{position:absolute;inset:0;margin:auto;border-radius:50%;background:radial-gradient(circle at 40% 38%,#fff 0,var(--sc,#fff4e0) 30%,var(--sc2,#ffb347) 70%,transparent 72%);filter:drop-shadow(0 0 18px var(--sc2,#ffb347));animation:glow 4s ease-in-out infinite}
+@keyframes glow{50%{filter:drop-shadow(0 0 30px var(--sc2,#ffb347))}}
+.starviz small{position:absolute;bottom:-4px;left:0;right:0;text-align:center;font-size:12px;color:var(--mut)}
+.starcap{font-size:15.5px;color:var(--dim)}
+.starcap b{color:var(--ink);font-weight:600}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 16px;margin:14px 0 0}
+.kv div{padding:9px 0;border-bottom:1px solid rgba(0,229,255,.08)}
+.kv dt{font-size:13.5px;color:var(--mut)}
+.kv dd{margin:0;font-family:var(--f1);font-weight:600;font-size:19px}
+.kv dd small{font-family:var(--f2);font-weight:400;font-size:13.5px;color:var(--dim)}
+.fact{font-size:17px;line-height:1.55;min-height:5.2em}
+.fact b{color:var(--cy2);font-weight:600}
+.plist{display:flex;flex-direction:column;gap:8px}
+.pl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:11px 12px;border-radius:13px;border:1px solid var(--ln);background:rgba(0,229,255,.03);text-align:left;width:100%;transition:background .2s,border-color .2s}
+.pl:hover,.pl[aria-pressed=true]{background:rgba(0,229,255,.1);border-color:var(--ln2)}
+.pl .pn{font-weight:600;font-size:16.5px}
+.pl .pm{grid-column:2/4;color:var(--dim);font-size:14px}
+.pl .py{font-family:var(--f1);font-weight:600;color:var(--cy2);font-size:14.5px}
+.pl .sw{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
+#orbit{width:100%;height:280px;display:block}
+
+/* light curve panel */
+.lchead{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:12px}
+.lchead h3{font-size:21px}
+.src{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--dim);flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:99px;font-size:13px;font-weight:600;border:1px solid var(--ln2);color:var(--cy2);white-space:nowrap}
+.badge.live{color:#001b24;background:var(--cy);border-color:var(--cy);box-shadow:0 0 18px rgba(0,229,255,.45)}
+.badge.live .dot{--c:#003544;box-shadow:none;animation:pulse 1.4s infinite}
+.badge.cache{color:var(--amb);border-color:rgba(255,181,71,.45)}
+.lctools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-left:auto}
+.sens{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 18px;align-items:center;padding:14px 16px;border-radius:14px;background:rgba(0,229,255,.05);border:1px solid var(--ln);margin-bottom:12px}
+.sens label{font-family:var(--f1);font-weight:600;font-size:17px}
+.sens .val{font-family:var(--f1);font-weight:800;font-size:28px;color:var(--cy);text-shadow:0 0 18px rgba(0,229,255,.5);text-align:right;line-height:1}
+.sens .val small{font-size:14px;color:var(--dim);font-weight:500;font-family:var(--f2);margin-left:4px}
+.sens .ends{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);grid-column:1/-1;margin-top:-4px}
+.tally{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px;color:var(--dim)}
+.tally b{font-family:var(--f1);font-size:18px;color:var(--ink)}
+.tally .k{--c:var(--cy)}.tally .u{--c:var(--amb)}.tally .x{--c:var(--red)}
+.tally .tnote{flex-basis:100%;font-size:14px;color:var(--amb);line-height:1.45}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;grid-column:1/-1;margin:0;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:99px;background:linear-gradient(90deg,rgba(0,229,255,.25),var(--cy) var(--pct,50%),rgba(255,255,255,.08) var(--pct,50%))}
+input[type=range]::-moz-range-track{height:10px;border-radius:99px;background:linear-gradient(90deg,rgba(0,229,255,.25),var(--cy) var(--pct,50%),rgba(255,255,255,.08) var(--pct,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-10px;border-radius:50%;background:#e8fdff;border:4px solid var(--cy);box-shadow:0 0 18px rgba(0,229,255,.8)}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#e8fdff;border:4px solid var(--cy);box-shadow:0 0 18px rgba(0,229,255,.8)}
+.chartbox{position:relative;border-radius:14px;background:rgba(1,8,18,.72);border:1px solid var(--ln);overflow:hidden}
+#lc{display:block;width:100%;height:clamp(270px,44vh,440px);touch-action:pan-y;cursor:crosshair}
+.under{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:10px}
+.under .legend{margin:0;flex:1 1 360px}
+.zoomer{display:flex;gap:6px;margin-left:auto}
+.zoomer .btn{min-width:44px;font-size:16px}
+.readout{position:absolute;left:70px;top:8px;font-size:13px;color:var(--dim);pointer-events:none;background:rgba(3,13,28,.7);padding:2px 8px;border-radius:8px}
+.readout:empty{display:none}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:20px;background:rgba(2,8,18,.78);color:var(--dim);font-size:16px}
+.overlay[hidden]{display:none}
+.overlay b{color:var(--ink);font-family:var(--f1);font-size:20px}
+.bar{width:min(340px,80%);height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cy),#7df9ff);box-shadow:0 0 14px var(--cy);transition:width .2s}
+.spinner{width:34px;height:34px;border-radius:50%;border:3px solid rgba(0,229,255,.2);border-top-color:var(--cy);animation:spin .9s linear infinite}
+.dips{display:flex;gap:8px;padding:12px 0 2px}
+.dip{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-height:52px;padding:7px 12px;border-radius:12px;border:1px solid var(--ln);background:rgba(0,229,255,.03);font-size:13.5px;color:var(--dim);transition:background .2s,border-color .2s,transform .15s}
+.dip b{font-family:var(--f1);font-size:15.5px;color:var(--ink);display:flex;align-items:center;gap:7px}
+.dip:hover{transform:translateY(-1px);border-color:var(--ln2)}
+.dip[aria-pressed=true]{background:rgba(0,229,255,.14);border-color:var(--cy)}
+.dip.v-x b .dot{--c:var(--red)}.dip.v-u b .dot{--c:var(--amb)}.dip.v-n b .dot{--c:var(--mut);box-shadow:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13.5px;color:var(--dim);margin-top:10px}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.nodata{padding:26px 6px 10px;text-align:center;color:var(--dim)}
+.nodata b{display:block;font-family:var(--f1);font-size:21px;color:var(--ink);margin-bottom:6px}
+
+/* inspector */
+#insp[hidden],#foldp[hidden]{display:none}
+.ins{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:18px}
+@media(max-width:760px){.ins{grid-template-columns:minmax(0,1fr)}}
+#zc{display:block;width:100%;height:220px;border-radius:12px;background:rgba(1,8,18,.72);border:1px solid var(--ln)}
+#anim{display:block;width:100%;height:170px;margin-top:12px;border-radius:12px;background:radial-gradient(circle at 50% 50%,rgba(0,40,80,.35),rgba(1,8,18,.75));border:1px solid var(--ln)}
+.anicap{font-size:13.5px;color:var(--mut);margin-top:6px}
+.verdict{border-radius:16px;padding:16px 18px;border:1px solid var(--vc,var(--cy));background:linear-gradient(180deg,color-mix(in srgb,var(--vc,var(--cy)) 16%,transparent),transparent);box-shadow:0 0 30px color-mix(in srgb,var(--vc,var(--cy)) 18%,transparent)}
+.verdict .vl{font-size:14px;color:var(--dim)}
+.verdict .vt{font-family:var(--f1);font-weight:800;font-size:clamp(23px,2.4vw,28px);color:var(--vc,var(--cy));line-height:1.12;margin:2px 0 6px}
+.verdict p{margin:0;font-size:16px}
+.meter{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:13.5px;color:var(--dim)}
+.meter .bar{flex:1;width:auto;height:9px}
+.meter .bar i{background:var(--vc,var(--cy));box-shadow:0 0 12px var(--vc,var(--cy))}
+.facts3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.facts3 div{padding:10px 12px;border-radius:12px;background:rgba(0,229,255,.05);border:1px solid var(--ln)}
+.facts3 dt{font-size:12.5px;color:var(--mut)}
+.facts3 dd{margin:0;font-family:var(--f1);font-weight:700;font-size:19px}
+.why{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:16px}
+@media(max-width:560px){.facts3 dd{font-size:16.5px}}
+.why h4{margin:0 0 6px;font-family:var(--f1);font-size:16px;font-weight:700}
+.why .yes h4{color:var(--cy2)}.why .no h4{color:#ff8a9a}
+.why ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.why li{font-size:15px;line-height:1.45;padding-left:24px;position:relative;color:#d4e3f3}
+.why li::before{content:"";position:absolute;left:3px;top:.45em;width:11px;height:11px;border-radius:50%;background:var(--c,var(--cy));box-shadow:0 0 8px var(--c,var(--cy))}
+.why .no li{--c:var(--red)}
+.why li.w{--c:var(--amb)}
+.why .none{color:var(--mut);font-size:14.5px;padding-left:0}.why .none::before{display:none}
+
+/* fold + bls */
+.fold{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+@media(max-width:860px){.fold{grid-template-columns:minmax(0,1fr)}}
+#fc,#bc{display:block;width:100%;height:240px;border-radius:12px;background:rgba(1,8,18,.72);border:1px solid var(--ln)}
+.foldbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.blsout{margin-top:10px;font-size:15.5px;color:var(--dim);min-height:2.6em}
+.blsout b{color:var(--ink);font-family:var(--f1);font-size:18px}
+.blsout .ok{color:var(--cy2);font-weight:600}
+
+/* lower sections */
+section.band{padding-block:34px 8px}
+.bandh{display:flex;flex-wrap:wrap;align-items:end;gap:8px 18px;margin-bottom:16px}
+.bandh p{margin:0;color:var(--dim);max-width:70ch}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px}
+.card{display:flex;flex-direction:column;gap:6px;padding:16px;border-radius:16px;border:1px solid rgba(255,92,114,.28);background:linear-gradient(180deg,rgba(255,92,114,.07),rgba(7,19,38,.78));text-align:left;transition:transform .2s,border-color .2s,box-shadow .2s;min-height:200px}
+.card:hover{transform:translateY(-3px);border-color:rgba(255,92,114,.7);box-shadow:0 14px 40px rgba(255,92,114,.14)}
+.card .lab{font-size:13.5px;color:#ff98a6;font-weight:600}
+.card h3{font-size:21px}
+.card p{margin:0;font-size:14.5px;color:var(--dim);line-height:1.45}
+.card canvas{width:100%;height:54px;display:block;margin-top:auto}
+.explore{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:stretch}
+.tlp{display:flex;flex-direction:column}.tlp #tl{flex:1;min-height:250px}
+.newp{grid-column:1/-1}
+.newest{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:0 22px}
+@media(max-width:980px){.explore{grid-template-columns:minmax(0,1fr)}}
+#skymap{display:block;width:100%;aspect-ratio:2/1;max-height:520px;cursor:pointer;touch-action:pan-y}
+#tl{display:block;width:100%;height:250px}
+#tlnote{margin:10px 0 0}
+.mkeys{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:10px}
+.mk{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 11px;border-radius:99px;border:1px solid var(--ln);background:transparent;font-size:13.5px;color:var(--dim)}
+.mk[aria-pressed=false]{opacity:.42}
+.mk b{color:var(--ink);font-weight:600}
+.newest{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.newest li button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%;text-align:left;padding:10px 4px;border:0;border-bottom:1px solid rgba(0,229,255,.08);background:transparent;min-height:52px}
+.newest li button:hover{background:rgba(0,229,255,.06)}
+.newest .t{font-weight:600}
+.newest .s{grid-column:1/-1;color:var(--dim);font-size:13.5px}
+.newest .d{color:var(--cy2);font-size:13.5px;font-family:var(--f1);font-weight:600}
+.how{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+@media(max-width:980px){.how{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.how{grid-template-columns:minmax(0,1fr)}}
+.how div{padding:16px;border-radius:16px;border:1px solid var(--ln);background:var(--p)}
+.how b{display:block;font-family:var(--f1);font-size:19px;color:var(--cy2);margin-bottom:6px}
+.how p{margin:0;color:var(--dim);font-size:15px}
+footer{padding:30px 0 50px;color:var(--mut);font-size:14px}
+footer a{color:var(--dim)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);opacity:0;z-index:60;padding:12px 18px;border-radius:14px;background:rgba(5,16,32,.96);border:1px solid var(--ln2);box-shadow:0 18px 50px rgba(0,0,0,.6);font-size:15px;transition:opacity .3s,transform .3s;max-width:min(560px,92vw);pointer-events:none}
+.toast.on{opacity:1;transform:translateX(-50%)}
+#boot{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:var(--bg);transition:opacity .5s}
+#boot.done{opacity:0;pointer-events:none}
+#boot b{font-family:var(--f1);font-size:28px;font-weight:800}
+#boot b span{color:var(--cy)}
+#boot small{color:var(--dim);font-size:15px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<div id="boot" role="status"><b>Exo<span>Hunter</span></b><div class="bar"><i id="bootbar"></i></div><small id="bootmsg">Downloading the NASA Exoplanet Archive catalog…</small></div>
+
+<header>
+ <div class="wrap hd">
+  <a class="logo" href="#" id="home" aria-label="ExoHunter home"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><defs><radialGradient id="lg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#9ff0ff"/><stop offset="1" stop-color="#00e5ff" stop-opacity="0"/></radialGradient></defs><circle cx="17" cy="17" r="16" fill="url(#lg)"/><circle cx="17" cy="17" r="8.5" fill="#c8f8ff"/><circle cx="21.5" cy="16" r="3.6" fill="#02060f"/></svg><span>Exo<b>Hunter</b></span></a>
+  <div class="stat num">
+   <span class="chip" id="catchip" title="NASA Exoplanet Archive catalog"><i class="dot"></i><span><strong id="npl">—</strong> planets · <strong id="nst">—</strong> stars</span></span>
+   <span class="chip off" id="linkchip" title="Live link to NASA's MAST archive"><i class="dot"></i><span id="linktxt">Checking NASA MAST link…</span></span>
+   <span id="clock" aria-label="Coordinated Universal Time"></span>
+  </div>
+ </div>
+</header>
+
+<main>
+<section class="wrap hero">
+ <div>
+  <h1>Hunt for new worlds in <em>real starlight</em></h1>
+  <p>Every dot is a real brightness measurement from NASA's TESS, Kepler or K2 space telescopes. Find the dips, then decide: planet, or false alarm?</p>
+ </div>
+ <div class="search" role="search">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#00e5ff" stroke-width="2.2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5.5 5.5"/></svg>
+  <label for="q" class="sr">Search any star or exoplanet</label>
+  <input id="q" type="search" placeholder="Search any star or planet: TRAPPIST-1, Kepler-22 b, Algol, Polaris…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list" enterkeyhint="search">
+  <ul id="sugg" role="listbox" aria-label="Matching stars and planets"></ul>
+ </div>
+ <div class="picks scroll" id="picks" aria-label="Quick picks"></div>
+</section>
+
+<div class="wrap grid">
+ <div class="col l">
+  <article class="panel pin" id="dossier" aria-live="polite">
+   <span class="kind" id="tkind"><i class="dot"></i><span>Loading…</span></span>
+   <h2 id="tname">—</h2>
+   <div class="alt" id="talt"></div>
+   <div class="starrow"><div class="starviz" id="starviz"><i></i></div><div class="starcap" id="starcap"></div></div>
+   <dl class="kv" id="tkv"></dl>
+  </article>
+  <article class="panel pin" id="factp">
+   <div class="ph"><h3>Fun fact</h3><button class="btn sm" id="nextfact" type="button">Next fact</button></div>
+   <p class="fact" id="fact"></p>
+  </article>
+  <article class="panel pin" id="planets">
+   <div class="ph"><h3 id="plh">Planets</h3><span class="hint" id="plhint"></span></div>
+   <div class="plist" id="plist"></div>
+  </article>
+  <article class="panel pin" id="orbitp">
+   <div class="ph"><h3>Orbits from above</h3><span class="hint">to scale in distance</span></div>
+   <canvas id="orbit" aria-label="Animated top-down view of the planets' orbits"></canvas>
+  </article>
+ </div>
+
+ <div class="col r">
+  <article class="panel pin" id="lcp">
+   <div class="lchead">
+    <div><h3>Light curve</h3><div class="src" id="srcline"></div></div>
+    <div class="lctools">
+     <label class="sr" for="srcsel">Choose observation</label>
+     <select id="srcsel" aria-label="Choose which telescope observation to load"></select>
+     <div class="seg" role="group" aria-label="Display"><button type="button" id="vflat" aria-pressed="true">Flattened</button><button type="button" id="vraw" aria-pressed="false">Raw</button></div>
+    </div>
+   </div>
+   <div class="sens">
+    <label for="sens">Detection sensitivity</label>
+    <div class="val num" id="sensval">7.1σ<small>threshold</small></div>
+    <input type="range" id="sens" min="0" max="100" step="1" value="55" aria-describedby="sensdesc">
+    <div class="ends" id="sensdesc"><span>Strict: only the strongest dips</span><span>Sensitive: flag faint dips (and more false alarms)</span></div>
+    <div class="tally num" id="tally"></div>
+   </div>
+   <div class="chartbox">
+    <canvas id="lc" role="img" aria-label="Light curve chart: star brightness over time. Click a dip to analyse it."></canvas>
+    <div class="readout num" id="readout"></div>
+    <div class="overlay" id="lcov" hidden></div>
+   </div>
+   <div class="under"><div class="legend" id="legend"></div><div class="zoomer"><button class="btn sm" type="button" id="zin" aria-label="Zoom in">+</button><button class="btn sm" type="button" id="zout" aria-label="Zoom out">−</button><button class="btn sm" type="button" id="zreset" aria-label="Show all data">Show all</button></div></div>
+   <div class="dips scroll" id="dips" aria-label="Flagged dips"></div>
+  </article>
+
+  <article class="panel pin" id="insp" hidden>
+   <div class="ph"><h3 id="inh">Dip analysis</h3><span class="hint" id="insub"></span><button class="btn sm" type="button" id="prevdip" aria-label="Previous dip">‹ Prev</button><button class="btn sm" type="button" id="nextdip" aria-label="Next dip">Next ›</button></div>
+   <div class="ins">
+    <div>
+     <canvas id="zc" aria-label="Close-up of the selected dip with the best-fitting transit shape"></canvas>
+     <canvas id="anim" aria-label="Animation of what could be causing this dip, drawn to scale"></canvas>
+     <div class="anicap" id="anicap"></div>
+     <dl class="facts3 num" id="dfacts"></dl>
+    </div>
+    <div>
+     <div class="verdict" id="verdict"></div>
+     <div class="why" id="why"></div>
+    </div>
+   </div>
+  </article>
+
+  <article class="panel pin" id="foldp" hidden>
+   <div class="ph"><h3>Stack the dips: fold &amp; period search</h3><span class="hint">Repeat dips on a fixed clock are the signature of an orbit</span></div>
+   <div class="fold">
+    <div>
+     <div class="foldbar" id="foldbar"></div>
+     <canvas id="fc" aria-label="Light curve folded on the chosen orbital period"></canvas>
+    </div>
+    <div>
+     <div class="foldbar"><button class="btn pri" id="blsgo" type="button">Search for a period (BLS)</button><span class="hint" id="blshint">Tests thousands of possible orbits</span></div>
+     <canvas id="bc" aria-label="Period search result: signal strength at each trial orbital period"></canvas>
+     <div class="blsout" id="blsout"></div>
+    </div>
+   </div>
+  </article>
+ </div>
+</div>
+
+<section class="wrap band" id="falsealarms">
+ <div class="bandh"><h2>False alarm gallery</h2><p>Real stars whose dips fooled no one who checked carefully. Click one, then click its dips to see the evidence.</p></div>
+ <div class="gal" id="gal"></div>
+</section>
+
+<section class="wrap band" id="explore">
+ <div class="bandh"><h2 id="exph">Every known exoplanet</h2><p id="expp">Live from the NASA Exoplanet Archive. Tap the sky map to jump to the nearest planet host.</p></div>
+ <div class="explore">
+  <article class="panel pin">
+   <div class="ph"><h3>Sky map</h3><span class="hint" id="skyhint">Each dot is a star with planets</span></div>
+   <canvas id="skymap" aria-label="Map of the whole sky showing every known planet host star"></canvas>
+   <div class="mkeys" id="mkeys"></div>
+  </article>
+  <article class="panel pin tlp">
+   <div class="ph"><h3>Discoveries by year</h3><span class="hint num" id="tlread"></span></div>
+   <canvas id="tl" aria-label="Number of exoplanets discovered each year, by method"></canvas>
+   <p class="hint" id="tlnote"></p>
+  </article>
+  <article class="panel pin newp">
+   <div class="ph"><h3>Newest in the NASA archive</h3><span class="hint">tap to load</span></div>
+   <ul class="newest" id="newest"></ul>
+  </article>
+ </div>
+</section>
+
+<section class="wrap band" id="how">
+ <div class="bandh"><h2>How ExoHunter hunts</h2></div>
+ <div class="how">
+  <div><b>1 · Real data</b><p>The catalog is NASA's Exoplanet Archive. Light curves are the official TESS, Kepler and K2 files, streamed straight from NASA's MAST archive and read in your browser.</p></div>
+  <div><b>2 · Flatten</b><p>Stars wobble slowly. A running median follows that drift and divides it out, so short dips stand out.</p></div>
+  <div><b>3 · Flag dips</b><p>A sliding box tests durations from minutes to half a day. A dip is flagged when it is deeper than the noise by your chosen number of sigmas (σ).</p></div>
+  <div><b>4 · Vet</b><p>Each dip faces the checks real planet hunters use: size, shape, repeats, odd/even depths, secondary eclipses, star wobble, and NASA's own predicted transit times.</p></div>
+ </div>
+</section>
+</main>
+
+<footer class="wrap">
+ <p>Data: <a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a> (Caltech/IPAC, operated for NASA) · light curves from <a href="https://archive.stsci.edu/">MAST</a> at STScI (TESS SPOC, Kepler and K2 pipelines) · star names resolved by <a href="https://cds.unistra.fr/cgi-bin/Sesame">CDS Sesame / SIMBAD</a>. <span id="foot"></span></p>
+ <p>ExoHunter's vetting is a teaching tool. Real confirmation needs follow-up observations, like spectroscopy and high-resolution imaging.</p>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="exohunter.js"></script>
+</body>
+</html>
