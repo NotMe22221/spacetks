@@ -195,7 +195,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px
 .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cy),#7df9ff);box-shadow:0 0 14px var(--cy);transition:width .3s var(--ease)}
 .spinner{width:46px;height:46px;border-radius:50%;border:2px solid rgba(0,229,255,.15);border-top-color:var(--cy);border-right-color:var(--cy);animation:spin .9s linear infinite;box-shadow:0 0 24px rgba(0,229,255,.25)}
 .dips{display:flex;gap:8px;padding:12px 0 2px}
-.dip{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-height:54px;padding:7px 13px;border-radius:12px;border:1px solid var(--ln);background:rgba(0,229,255,.03);font-size:13.5px;color:var(--dim);transition:background .2s,border-color .2s,transform .15s,box-shadow .2s}
+.dip{flex:none;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;min-height:44px;padding:7px 13px;border-radius:12px;border:1px solid var(--ln);background:rgba(0,229,255,.03);font-size:13.5px;color:var(--dim);transition:background .2s,border-color .2s,transform .15s,box-shadow .2s}
 .dip b{font-family:var(--fd);font-size:18px;font-weight:600;letter-spacing:.02em;color:var(--ink);display:flex;align-items:center;gap:7px}
 .dip:hover{border-color:var(--ln2)}
 @media(hover:hover){.dip:hover{transform:translateY(-2px)}}
@@ -308,7 +308,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .why .no li{--c:var(--red)}
 .why li.w{--c:var(--amb)}
 .why li[hidden]{display:none}.why li.more{padding-left:24px}.why li.more::before{display:none}
-.wsum{grid-column:1/-1;margin:0;display:flex;flex-wrap:wrap;gap:8px}.wsum span{padding:4px 11px;border-radius:99px;font-weight:600;font-size:14.5px}.wsum .ok{color:var(--cy2);background:rgba(0,229,255,.1);border:1px solid rgba(0,229,255,.35)}.wsum .bad{color:#ff8a9a;background:rgba(255,92,114,.08);border:1px solid rgba(255,92,114,.35)}
+.wsum{grid-column:1/-1;margin:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.wsum button{font:inherit;cursor:pointer}.wsum .more{background:none;border:0;color:var(--cy2);text-decoration:underline;text-underline-offset:3px;font-size:14.5px;padding:4px 2px}.whyl{display:contents}.whyl[hidden]{display:none}.wsum span,.wsum button.ok,.wsum button.bad{padding:4px 11px;border-radius:99px;font-weight:600;font-size:14.5px}.wsum .ok{color:var(--cy2);background:rgba(0,229,255,.1);border:1px solid rgba(0,229,255,.35)}.wsum .bad{color:#ff8a9a;background:rgba(255,92,114,.08);border:1px solid rgba(255,92,114,.35)}
 .why .none{color:var(--mut);font-size:14.5px;padding-left:0}.why .none::before{display:none}
 
 /* ---------- fold + period search */
@@ -326,14 +326,14 @@ section.band{padding-block:46px 8px}
 .bandh{display:flex;flex-wrap:wrap;align-items:end;gap:8px 22px;margin-bottom:18px}
 .bandh p{margin:0;color:var(--dim);max-width:70ch}
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px}
-.card{position:relative;display:flex;flex-direction:column;gap:6px;padding:18px;border-radius:var(--r);border:1px solid rgba(255,92,114,.26);background:radial-gradient(120% 80% at 100% 0%,rgba(255,92,114,.12),transparent 60%),rgba(7,17,34,.8);text-align:left;transition:transform .25s var(--ease),border-color .2s,box-shadow .25s;min-height:210px;overflow:hidden}
+.card{position:relative;display:flex;flex-direction:column;gap:6px;padding:18px;border-radius:var(--r);border:1px solid rgba(255,92,114,.26);background:radial-gradient(120% 80% at 100% 0%,rgba(255,92,114,.12),transparent 60%),rgba(7,17,34,.8);text-align:left;transition:transform .25s var(--ease),border-color .2s,box-shadow .25s;overflow:hidden}
 .card:hover{border-color:rgba(255,92,114,.75);box-shadow:0 18px 46px rgba(255,92,114,.16)}
 @media(hover:hover){.card:hover{transform:translateY(-4px)}}
 .card .lab{align-self:flex-start;font-size:13px;color:#ffb0bb;font-weight:600;padding:3px 9px;border-radius:99px;border:1px solid rgba(255,92,114,.4);background:rgba(255,92,114,.08)}
 .card h3{font-size:27px;margin-top:4px}
 .card p{margin:0;font-size:14.5px;color:var(--dim);line-height:1.45}
-.card canvas{width:100%;height:56px;display:block;margin-top:auto}
-@media(max-width:700px){.gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin-inline:calc(-1 * clamp(12px,2.6vw,32px));padding:4px clamp(12px,2.6vw,32px) 10px;scrollbar-width:none}.gal::-webkit-scrollbar{display:none}.card{flex:0 0 84%;scroll-snap-align:center;min-height:230px}}
+.card canvas{width:100%;height:64px;display:block;margin-top:8px}
+@media(max-width:700px){.gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;margin-inline:calc(-1 * clamp(12px,2.6vw,32px));padding:4px clamp(12px,2.6vw,32px) 10px;scrollbar-width:none}.gal::-webkit-scrollbar{display:none}.card{flex:0 0 84%;scroll-snap-align:center}}
 .explore{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:stretch}
 .tlp{display:flex;flex-direction:column}.tlp #tl{flex:1;min-height:250px}
 .newp{grid-column:1/-1}
@@ -460,7 +460,7 @@ dialog#game[open] .gwrap{animation:rise .35s var(--ease)}
    <ul id="sugg" role="listbox" aria-label="Matching stars and planets"></ul>
   </div>
   <div class="stat num">
-   <span class="chip" id="catchip" title="NASA Exoplanet Archive catalog"><i class="dot"></i><span><strong id="npl">—</strong> planets<span class="xs"> · <strong id="nst">—</strong> stars</span></span></span>
+   <span class="chip" id="catchip" title="NASA Exoplanet Archive catalog"><i class="dot"></i><span><strong id="npl">—</strong> planets<span class="xs" hidden> · <strong id="nst">—</strong> stars</span></span></span>
    <span class="chip off" id="linkchip" title="Live link to NASA's MAST archive"><i class="dot"></i><span id="linktxt">Checking NASA MAST link…</span></span>
    <span id="clock" aria-label="Coordinated Universal Time"></span>
   </div>
@@ -471,7 +471,6 @@ dialog#game[open] .gwrap{animation:rise .35s var(--ease)}
 <section class="wrap" aria-label="Introduction">
  <div class="intro">
   <h1>Hunt for planets in <em>real NASA starlight</em></h1>
-  <p>Every dot is a real brightness measurement from NASA's TESS, Kepler or K2 space telescopes. Find the dips, then decide: planet, or false alarm?</p>
   <button class="btn play" type="button" data-play><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor"/></svg>Play: Planet or not?</button>
  </div>
  <nav class="picks scroll" id="picks" aria-label="Quick picks"></nav>
@@ -531,14 +530,14 @@ dialog#game[open] .gwrap{animation:rise .35s var(--ease)}
   </article>
 
   <article class="panel pin" id="foldp" hidden>
-   <div class="ph"><h3>Stack the dips: fold &amp; period search</h3><span class="hint">Dips that repeat on a fixed clock are the signature of an orbit</span></div>
+   <div class="ph"><h3>Stack the dips</h3></div>
    <div class="fold">
     <div>
      <div class="foldbar" id="foldbar"></div>
      <canvas id="fc" role="img" aria-label="Light curve folded on the chosen orbital period"></canvas>
     </div>
     <div>
-     <div class="foldbar"><button class="btn pri" id="blsgo" type="button">Find the orbit</button><span class="hint" id="blshint">A period search (BLS) that tests 5,200 possible orbits</span></div>
+     <div class="foldbar"><button class="btn pri" id="blsgo" type="button">Find the orbit</button></div>
      <canvas id="bc" role="img" aria-label="Period search result: signal strength at each trial orbital period"></canvas>
      <div class="blsout" id="blsout"></div>
     </div>
@@ -557,11 +556,11 @@ dialog#game[open] .gwrap{animation:rise .35s var(--ease)}
 
   <article class="panel pin" id="detp" style="--d:.14s">
    <div class="sens">
-    <label for="sens">Detection threshold<small>σ (sigma) is the star’s normal flicker. A dip must be this many times deeper to be flagged.</small></label>
+    <label for="sens" title="σ (sigma) is the star’s normal flicker. A dip must be this many times deeper to be flagged.">Sensitivity</label>
     <div class="val num" id="sensval" title="σ (sigma) = how much this star normally flickers">7.2<small>σ</small></div>
     <input type="range" id="sens" min="0" max="100" step="1" value="46" aria-describedby="sensdesc">
-    <div class="ends" id="sensdesc"><span>Strict: only strong dips</span><span>Sensitive: faint dips too</span></div>
-    <button type="button" class="linkbtn sreset" id="sensreset" hidden>Reset to the standard 7.2σ</button>
+    <div class="ends" id="sensdesc"><span>Strict</span><span>Sensitive</span></div>
+    <button type="button" class="linkbtn sreset" id="sensreset" hidden>Reset to 7.2σ</button>
    </div>
    <div class="tally num" id="tally"></div>
   </article>
@@ -577,14 +576,14 @@ dialog#game[open] .gwrap{animation:rise .35s var(--ease)}
   </article>
 
   <article class="panel pin" id="orbitp" style="--d:.22s">
-   <div class="ph"><h3>Orbits from above</h3><span class="hint">to scale in distance</span></div>
+   <div class="ph"><h3>Orbits from above</h3></div>
    <canvas id="orbit" role="img" aria-label="Animated top-down view of the planets' orbits"></canvas>
   </article>
  </aside>
 </div>
 
 <section class="wrap band" id="falsealarms">
- <div class="bandh"><h2>False alarm gallery</h2><p>Real stars whose dips fool a careless planet hunter. Open one and watch the checks catch it, or <button class="linkbtn" type="button" data-play>test yourself with Planet or not?</button></p></div>
+ <div class="bandh"><h2>False alarm gallery</h2><p>Dips that fool careless planet hunters. <button class="linkbtn" type="button" data-play>Test yourself</button></p></div>
  <div class="gal" id="gal"></div>
 </section>
 
@@ -592,7 +591,7 @@ dialog#game[open] .gwrap{animation:rise .35s var(--ease)}
  <div class="bandh"><h2 id="exph">Every known exoplanet</h2><p id="expp">Live from the NASA Exoplanet Archive. Tap the sky map to jump to the nearest planet host.</p></div>
  <div class="explore">
   <article class="panel pin">
-   <div class="ph"><h3>Sky map</h3><span class="hint" id="skyhint">Each dot is a star with planets</span></div>
+   <div class="ph"><h3>Sky map</h3><span class="hint" id="skyhint"></span></div>
    <canvas id="skymap" role="img" aria-label="Map of the whole sky showing every known planet host star"></canvas>
    <div class="mkeys" id="mkeys"></div>
   </article>
@@ -602,26 +601,25 @@ dialog#game[open] .gwrap{animation:rise .35s var(--ease)}
    <p class="hint" id="tlnote"></p>
   </article>
   <article class="panel pin newp">
-   <div class="ph"><h3>Newest in the NASA archive</h3><span class="hint">tap to load</span></div>
+   <div class="ph"><h3>Newest in the NASA archive</h3></div>
    <ul class="newest" id="newest"></ul>
   </article>
  </div>
 </section>
 
 <section class="wrap band" id="how">
- <div class="bandh"><h2>How ExoHunter hunts</h2><p>The same pipeline, in miniature, that NASA's planet hunters run on every star.</p></div>
+ <div class="bandh"><h2>How ExoHunter hunts</h2></div>
  <div class="how">
-  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 30a16 16 0 0 1 16-16"/><path d="M8 30l9-9"/><circle cx="25" cy="13" r="3"/><path d="M14 32h-8M30 24a6 6 0 0 0-6-6M34 24a10 10 0 0 0-10-10"/></svg><b>Real data</b><p>The catalog is NASA's Exoplanet Archive. Light curves are the official TESS, Kepler and K2 files, streamed straight from NASA's MAST archive and read in your browser.</p></div>
-  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 14c5-7 9 7 14 0s9 7 14 0 4-2 4-2"/><path d="M4 28h32" stroke="#8cf5ff"/><path d="M20 19v4m-2-2 2 2 2-2"/></svg><b>Flatten</b><p>Stars drift slowly in brightness. A running median follows that drift and divides it out, so short dips stand out.</p></div>
-  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h11l3 12h6l3-12h11"/><rect x="15" y="9" width="10" height="21" rx="2" stroke="#ffb547" stroke-dasharray="3 3"/></svg><b>Flag dips</b><p>A sliding box tests durations from minutes to half a day. A dip is flagged when it sits deeper than the noise by your chosen number of sigmas (σ).</p></div>
-  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="20" cy="20" r="15"/><path d="m13 20 5 5 9-10"/></svg><b>Vet</b><p>Each dip faces the checks real planet hunters use: NASA's transit timetable and the expected depth, size, shape, repeats, odd/even depths, secondary eclipses, image (centroid) shifts, and whether its length fits the star.</p></div>
+  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 30a16 16 0 0 1 16-16"/><path d="M8 30l9-9"/><circle cx="25" cy="13" r="3"/><path d="M14 32h-8M30 24a6 6 0 0 0-6-6M34 24a10 10 0 0 0-10-10"/></svg><b>Real data</b><p>Official NASA telescope files, read in your browser.</p></div>
+  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 14c5-7 9 7 14 0s9 7 14 0 4-2 4-2"/><path d="M4 28h32" stroke="#8cf5ff"/><path d="M20 19v4m-2-2 2 2 2-2"/></svg><b>Flatten</b><p>Remove the star’s slow drift so short dips stand out.</p></div>
+  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h11l3 12h6l3-12h11"/><rect x="15" y="9" width="10" height="21" rx="2" stroke="#ffb547" stroke-dasharray="3 3"/></svg><b>Flag dips</b><p>Flag every dip deeper than your threshold.</p></div>
+  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="20" cy="20" r="15"/><path d="m13 20 5 5 9-10"/></svg><b>Vet</b><p>Check each dip the way real planet hunters do.</p></div>
  </div>
 </section>
 </main>
 
 <footer class="wrap">
- <p>Data: <a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a> (Caltech/IPAC, operated for NASA) · light curves from <a href="https://archive.stsci.edu/">MAST</a> at STScI (TESS SPOC, Kepler and K2 pipelines) · star names resolved by <a href="https://cds.unistra.fr/cgi-bin/Sesame">CDS Sesame / SIMBAD</a>. <span id="foot"></span></p>
- <p>ExoHunter's vetting is a teaching tool. Real confirmation needs follow-up observations, like spectroscopy and high-resolution imaging.</p>
+ <p>Data: <a href="https://exoplanetarchive.ipac.caltech.edu/">NASA Exoplanet Archive</a> · <a href="https://archive.stsci.edu/">MAST</a> · <a href="https://cds.unistra.fr/cgi-bin/Sesame">SIMBAD</a>. <span id="foot"></span> A teaching tool: real discoveries need follow-up observations.</p>
 </footer>
 <dialog id="game" aria-labelledby="gtitle">
  <div class="gwrap">
