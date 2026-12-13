@@ -2,16 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>ExoHunter</title>
-<meta name="claude:search" content="ExoHunter is a mission-console style exoplanet hunting tool built on real NASA data: the full NASA Exoplanet Archive catalog plus TESS, Kepler and K2 light curves streamed live from MAST. Pick or search any star or planet; its dossier shows distance, brightness, planets, discovery year and a fun fact. The big light-curve chart sits above a dip-strength strip whose threshold line you drag (or use the sensitivity slider) to flag dips; live readouts count known transits, unexplained dips and false alarms. Click a dip for a verdict gauge, a to-scale animation and the evidence for planet versus false alarm (like Algol's eclipsing stars). Also: fold and period search, false alarm gallery, sky map, discovery timeline.">
+<meta name="claude:search" content="ExoHunter is a mission-console style exoplanet hunting tool built on real NASA data: the full NASA Exoplanet Archive catalog plus TESS, Kepler and K2 light curves streamed live from MAST. Search any star or planet (common names and misspellings work); its dossier shows distance, brightness, planets, discovery year and fun facts, including which planets sit in the habitable zone. The light-curve chart sits above a dip-strength strip whose threshold line you drag (or use the slider) to flag dips; readouts count known transits, unexplained dips and false alarms, and an empty view offers a one-tap sweep to a lower threshold. Click a dip for a verdict score, a to-scale animation and the evidence: NASA's transit timetable and the expected depth, size, shape, repeats, odd/even depths, secondary eclipses, centroid shifts and, for two-star systems like Kepler-16, the stars' own eclipse clock. Also: fold and period search, false alarm gallery (Algol, Beta Lyrae, Boyajian's Star), sky map, discovery timeline.">
 <meta name="description" content="Hunt for exoplanets in real NASA light curves. Live data from the NASA Exoplanet Archive and MAST.">
 <meta name="theme-color" content="#02060f">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2300e5ff'/%3E%3Ccircle cx='21' cy='14' r='5' fill='%2302060f'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap"></noscript>
 <style>
-:root{color-scheme:dark;--bg:#02060f;--p:rgba(6,17,34,.74);--p2:rgba(8,22,42,.96);--ln:rgba(0,229,255,.14);--ln2:rgba(0,229,255,.38);--ink:#eaf6ff;--dim:#a2b6cf;--mut:#7189a6;--cy:#00e5ff;--cy2:#8cf5ff;--amb:#ffb547;--red:#ff5c72;--vio:#b493ff;--pink:#ff82c9;--hz:#43f0b4;--fd:"Barlow Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;--f2:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--fm:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--r:16px;--ease:cubic-bezier(.2,.7,.2,1)}
+:root{color-scheme:dark;--bg:#02060f;--p:rgba(6,17,34,.88);--p2:rgba(8,22,42,.96);--ln:rgba(0,229,255,.14);--ln2:rgba(0,229,255,.38);--ink:#eaf6ff;--dim:#a2b6cf;--mut:#7189a6;--cy:#00e5ff;--cy2:#8cf5ff;--amb:#ffb547;--red:#ff5c72;--vio:#b493ff;--pink:#ff82c9;--hz:#43f0b4;--fd:"Barlow Condensed","Roboto Condensed","Arial Narrow",system-ui,sans-serif;--f2:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--fm:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--r:16px;--ease:cubic-bezier(.2,.7,.2,1)}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:86px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 var(--f2);overflow-x:clip;min-height:100vh}
@@ -29,11 +30,12 @@ button{cursor:pointer}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .wrap{max-width:1480px;margin:0 auto;padding-inline:clamp(12px,2.6vw,32px)}
 .scroll{overflow-x:auto;scrollbar-width:thin;scrollbar-color:rgba(0,229,255,.3) transparent}
-.panel{position:relative;background:var(--p);border:1px solid var(--ln);border-radius:var(--r);box-shadow:inset 0 1px 0 rgba(140,245,255,.07),0 26px 70px rgba(0,0,0,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.panel{position:relative;background:var(--p);border:1px solid var(--ln);border-radius:var(--r);box-shadow:inset 0 1px 0 rgba(140,245,255,.07),0 26px 70px rgba(0,0,0,.45)}
+.panel[hidden]{display:none}
 .pin{padding:clamp(16px,1.7vw,22px)}
-.frame::before,.frame::after{content:"";position:absolute;width:22px;height:22px;pointer-events:none;border:2px solid var(--cy);opacity:.75;filter:drop-shadow(0 0 6px rgba(0,229,255,.7))}
-.frame::before{left:-6px;top:-6px;border-right:0;border-bottom:0;border-top-left-radius:10px}
-.frame::after{right:-6px;bottom:-6px;border-left:0;border-top:0;border-bottom-right-radius:10px}
+.frame::before,.frame::after{content:"";position:absolute;width:28px;height:28px;pointer-events:none;border:2px solid var(--cy);opacity:.8}
+.frame::before{left:-1px;top:-1px;border-right:0;border-bottom:0;border-top-left-radius:var(--r)}
+.frame::after{right:-1px;bottom:-1px;border-left:0;border-top:0;border-bottom-right-radius:var(--r)}
 .ph{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-bottom:14px}
 .ph h3{margin-right:auto}
 .hint{color:var(--dim);font-size:15px}
@@ -60,11 +62,11 @@ select{min-height:44px;border-radius:12px;border:1px solid var(--ln2);background
 header{position:sticky;top:0;z-index:40;background:linear-gradient(180deg,rgba(2,6,15,.95),rgba(2,6,15,.82));border-bottom:1px solid var(--ln);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:linear-gradient(90deg,transparent,var(--cy) 50%,transparent);opacity:.55}
 .hd{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px 26px;min-height:70px;padding-block:10px}
-.logo{display:flex;align-items:center;gap:10px;font-family:var(--fd);font-weight:700;font-size:30px;letter-spacing:.02em;text-decoration:none;color:var(--ink);text-shadow:0 0 22px rgba(0,229,255,.5)}
+.logo{display:flex;align-items:center;gap:10px;font-family:var(--fd);font-weight:700;font-size:30px;letter-spacing:.02em;text-decoration:none;color:var(--ink);text-shadow:0 0 18px rgba(0,229,255,.25)}
 .logo b{color:var(--cy);font-weight:700}
 .search{position:relative;width:100%;max-width:640px;justify-self:center}
-#q{width:100%;height:50px;border-radius:14px;border:1px solid rgba(0,229,255,.45);background:rgba(3,13,28,.92);padding:0 54px 0 50px;font-size:17px;box-shadow:0 0 0 4px rgba(0,229,255,.05),0 0 30px rgba(0,229,255,.12);transition:box-shadow .2s,border-color .2s}
-#q:focus{outline:none;border-color:var(--cy);box-shadow:0 0 0 4px rgba(0,229,255,.18),0 0 44px rgba(0,229,255,.28)}
+#q{width:100%;height:50px;border-radius:14px;border:1px solid rgba(0,229,255,.4);background:rgba(3,13,28,.92);padding:0 54px 0 50px;font-size:17px;box-shadow:0 1px 0 rgba(140,245,255,.06) inset;transition:box-shadow .2s,border-color .2s}
+#q:focus{outline:none;border-color:var(--cy);box-shadow:0 0 0 3px rgba(0,229,255,.22)}
 #q::placeholder{color:#6f88a6}
 #q::-webkit-search-cancel-button{display:none}
 .search>svg{position:absolute;left:17px;top:15px;pointer-events:none}
@@ -77,7 +79,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px
 #sugg li[aria-selected=true],#sugg li:hover{background:rgba(0,229,255,.12)}
 #sugg .t{font-weight:600;font-size:16.5px}
 #sugg .s{color:var(--dim);font-size:14px}
-#sugg .tag{margin-left:auto;font-size:12.5px;padding:3px 9px;border-radius:99px;border:1px solid var(--ln2);color:var(--cy2);white-space:nowrap;flex:none}
+#sugg .tag{margin-left:auto;font-size:13px;padding:3px 9px;border-radius:99px;border:1px solid var(--ln2);color:var(--cy2);white-space:nowrap;flex:none}
 #sugg .tag.no{color:var(--mut);border-color:rgba(113,137,166,.35)}
 #sugg .tag.fa{color:var(--red);border-color:rgba(255,92,114,.4)}
 .stat{display:flex;gap:6px 18px;font-size:14px;color:var(--dim);flex-wrap:wrap;align-items:center;justify-content:flex-end}
@@ -90,19 +92,23 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px
 @media(max-width:1180px){#clock{display:none}}
 @media(max-width:900px){.hd{grid-template-columns:auto minmax(0,1fr);gap:8px 14px;padding-block:10px 12px}.search{grid-column:1/-1;grid-row:2;max-width:none}.stat{gap:2px 12px;font-size:13px}.stat strong{font-size:17px}}
 @media(max-width:760px){header{position:relative}.logo{font-size:27px}.logo svg{width:30px;height:30px}}
+@media(max-height:520px){header{position:relative}}
 @media(max-width:430px){.stat{flex-direction:column;align-items:flex-end}.stat .xs{display:none}}
 
 /* ---------- intro + picks */
 .intro{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 22px;padding-block:18px 12px}
-.intro h1{font-size:clamp(30px,3vw,42px);text-shadow:0 0 40px rgba(0,229,255,.3)}
+.intro h1{font-size:clamp(28px,2.6vw,38px)}
 .intro h1 em{font-style:normal;color:var(--cy)}
 .intro p{margin:0;color:var(--dim);font-size:16.5px;max-width:62ch}
-.picks{display:flex;gap:8px;padding-block:2px 14px;align-items:center;-webkit-mask:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask:linear-gradient(90deg,#000 calc(100% - 40px),transparent);padding-right:40px}
-.pick{flex:none;display:flex;align-items:center;gap:9px;min-height:46px;padding:0 16px 0 13px;border-radius:12px;border:1px solid var(--ln);background:rgba(6,18,34,.78);font-size:15.5px;font-weight:600;transition:background .2s,border-color .2s,transform .2s,box-shadow .2s}
-.pick:hover{background:rgba(0,229,255,.12);border-color:var(--cy);transform:translateY(-2px);box-shadow:0 10px 26px rgba(0,229,255,.12)}
+.picks{display:flex;gap:8px;padding-block:0 12px;align-items:center;-webkit-mask:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask:linear-gradient(90deg,#000 calc(100% - 40px),transparent);padding-right:40px}
+.pick{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px 0 12px;border-radius:12px;border:1px solid var(--ln);background:rgba(6,18,34,.82);font-size:15px;font-weight:600;transition:background .2s,border-color .2s,transform .2s,box-shadow .2s}
+.pick:hover{background:rgba(0,229,255,.12);border-color:var(--cy)}
+@media(hover:hover){.pick:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(0,229,255,.12)}}
 .pick small{color:var(--dim);font-size:13.5px;font-weight:400}
 .pick.on{border-color:var(--cy);background:rgba(0,229,255,.14);box-shadow:0 0 0 1px rgba(0,229,255,.4),0 0 24px rgba(0,229,255,.2)}
-@media(max-width:700px){.intro{padding-block:16px 10px}.intro p{font-size:15.5px}}
+@media(max-width:700px){.intro{padding-block:14px 8px}.intro p{font-size:15.5px}}
+@media(max-width:560px){.intro p{display:none}.intro h1{font-size:26px}}
+@media(min-width:1100px) and (max-height:950px){.intro{padding-block:12px 8px}.intro p{display:none}}
 
 /* ---------- console grid */
 .console{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,370px);gap:16px;align-items:start;padding-bottom:30px}
@@ -113,22 +119,22 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px
 @media(max-width:1099px){
  .console{grid-template-columns:repeat(2,minmax(0,1fr))}
  .main,.rail{display:contents}
- #dossier{order:1}#lcp{order:2;grid-column:1/-1}#vpanel{order:3;align-self:stretch}#detp{order:4;align-self:stretch}#factp{order:5;grid-column:1/-1}#insp{order:6;grid-column:1/-1}#foldp{order:7;grid-column:1/-1}#planets{order:8}#orbitp{order:9}
+ #dossier{order:1}#lcp{order:2;grid-column:1/-1}#vpanel{order:3;align-self:stretch}#detp{order:4;align-self:stretch}#insp{order:5;grid-column:1/-1}#foldp{order:6;grid-column:1/-1}#planets{order:7}#factp{order:8}#orbitp{order:9;grid-column:1/-1}
 }
 @media(max-width:699px){.console{grid-template-columns:minmax(0,1fr);gap:12px}.console>*,.console .panel{grid-column:1/-1!important}}
 
 /* ---------- target dossier (HUD) */
-.hud{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px 24px;align-items:center;padding:14px 24px 14px 18px;overflow:hidden}
-.starviz{width:96px;height:96px;flex:none;position:relative;display:grid;place-items:center}
-.starviz i{position:absolute;inset:0;margin:auto;border-radius:50%;background:radial-gradient(circle at 40% 38%,#fff 0,var(--sc,#fff4e0) 30%,var(--sc2,#ffb347) 70%,transparent 72%);filter:drop-shadow(0 0 20px var(--sc2,#ffb347));animation:glow 4s ease-in-out infinite;transition:width .6s var(--ease),height .6s var(--ease)}
-@keyframes glow{50%{filter:drop-shadow(0 0 34px var(--sc2,#ffb347))}}
+.hud{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 22px;align-items:center;padding:10px 22px 10px 14px;overflow:hidden}
+.starviz{width:84px;height:84px;flex:none;position:relative;display:grid;place-items:center}
+.starviz i{position:absolute;inset:0;margin:auto;border-radius:50%;background:radial-gradient(circle at 40% 38%,#fff 0,var(--sc,#fff4e0) 30%,var(--sc2,#ffb347) 70%,transparent 72%);filter:drop-shadow(0 0 22px var(--sc2,#ffb347));transition:width .6s var(--ease),height .6s var(--ease)}
 .starviz::before{content:"";position:absolute;inset:4px;border-radius:50%;border:1px dashed rgba(0,229,255,.34);animation:spin 50s linear infinite}
 .starviz::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(var(--cy) 0 4deg,transparent 4deg 86deg,var(--cy) 86deg 94deg,transparent 94deg 176deg,var(--cy) 176deg 184deg,transparent 184deg 266deg,var(--cy) 266deg 274deg,transparent 274deg 356deg,var(--cy) 356deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 8px),#000 calc(100% - 7px));mask:radial-gradient(farthest-side,transparent calc(100% - 8px),#000 calc(100% - 7px));opacity:.8;animation:spin 24s linear infinite reverse}
 .hudname{min-width:0}
 .kind{display:inline-flex;align-items:center;gap:8px;font-size:14.5px;color:var(--cy2);font-weight:600}
 .kind.fa{color:var(--red)}.kind.fa .dot{--c:var(--red)}
 .kind.st{color:var(--amb)}.kind.st .dot{--c:var(--amb)}
-#tname{font-size:clamp(38px,3.9vw,56px);font-weight:700;margin:3px 0 3px;text-shadow:0 0 30px rgba(0,229,255,.35);overflow-wrap:anywhere;letter-spacing:.015em}
+#tname{font-size:clamp(34px,3.3vw,48px);font-weight:700;margin:2px 0;overflow-wrap:anywhere;letter-spacing:.015em}
+#tname:focus{outline:none}
 .hud.swap #tname,.hud.swap .starviz i,.hud.swap .kv{animation:swap .55s var(--ease) both}
 .hud.swap .kv{animation-delay:.08s}
 .starcap{font-size:15.5px;color:var(--dim)}
@@ -136,30 +142,34 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px
 .starcap .num{font:500 13px var(--fm);color:var(--mut);margin-left:6px}
 .starcap br{display:none}
 .hudtop{display:flex;flex-wrap:wrap;align-items:center;gap:2px 16px}
-.alt{color:var(--mut);font:500 12.5px/1.5 var(--fm);overflow-wrap:anywhere}
-.kv{display:grid;grid-template-columns:repeat(6,minmax(92px,auto));margin:0;border-left:1px solid var(--ln)}
+.alt{color:var(--mut);font:500 13px/1.5 var(--fm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.kv{display:grid;grid-template-columns:repeat(var(--n,6),minmax(92px,auto));margin:0;border-left:1px solid var(--ln)}
 .kv div{padding:4px 18px;border-right:1px solid var(--ln)}
 .kv div:last-child{border-right:0}
 .kv dt{font-size:13px;color:var(--mut);white-space:nowrap}
-.kv dd{margin:2px 0 0;font-family:var(--fd);font-weight:600;font-size:30px;line-height:1.05;letter-spacing:.01em;white-space:nowrap}
-.kv dd small{display:block;font-family:var(--f2);font-weight:400;font-size:12.5px;color:var(--dim);letter-spacing:0;white-space:normal;line-height:1.3;margin-top:2px}
-@media(max-width:1279px){.hud{grid-template-columns:auto minmax(0,1fr)}.kv{grid-column:1/-1;border-left:0;border-top:1px solid var(--ln);padding-top:12px;grid-template-columns:repeat(6,minmax(0,1fr))}.kv div:first-child{padding-left:0}}
+.kv dd{margin:2px 0 0;font-family:var(--fd);font-weight:600;font-size:28px;line-height:1.05;letter-spacing:.01em;white-space:nowrap}
+.kv dd small{display:block;font-family:var(--f2);font-weight:400;font-size:13px;color:var(--dim);letter-spacing:0;white-space:normal;line-height:1.3;margin-top:2px}
+@media(max-width:1279px){.hud{grid-template-columns:auto minmax(0,1fr)}.kv{grid-column:1/-1;border-left:0;border-top:1px solid var(--ln);padding-top:10px;grid-template-columns:repeat(var(--n,6),minmax(0,1fr))}.kv div:first-child{padding-left:0}}
 @media(max-width:860px){.kv{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:10px}.kv div:nth-child(3n){border-right:0}.kv div:nth-child(3n+1){padding-left:0}.kv dd{font-size:25px}}
-@media(max-width:560px){.hud{padding:14px;gap:10px 14px}.starviz{width:72px;height:72px}#tname{font-size:36px}.kv div{padding:2px 10px}.kv dd{font-size:22px}.kv dt{font-size:12px}.alt{display:none}}
+@media(max-width:560px){.hud{padding:12px;gap:8px 12px}.starviz{width:60px;height:60px}#tname{font-size:32px}.kv div{padding:2px 10px}.kv div:nth-child(n+4){display:none}.kv dd{font-size:21px}.kv dd small{font-size:12.5px}.kv dt{font-size:12.5px}.alt{display:none}.starcap{font-size:14.5px}}
 
 /* ---------- light-curve instrument */
 .lchead{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"t tools" "src src";align-items:center;gap:8px 16px;margin-bottom:12px}
+.lchead .src .badge{flex:none}
 .lchead h3{grid-area:t;font-size:25px;white-space:nowrap}
 .lchead .src{grid-area:src}
 .lchead .lctools{grid-area:tools}
 .src{display:flex;align-items:center;gap:6px 10px;font-size:14px;color:var(--dim);flex-wrap:wrap}
-.badge{display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:99px;font-size:12.5px;font-weight:700;border:1px solid var(--ln2);color:var(--cy2);white-space:nowrap;letter-spacing:.02em}
+.badge{display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:99px;font-size:13px;font-weight:700;border:1px solid var(--ln2);color:var(--cy2);white-space:nowrap;letter-spacing:.02em}
 .badge.live{color:#001b24;background:var(--cy);border-color:var(--cy);box-shadow:0 0 18px rgba(0,229,255,.5)}
 .badge.live .dot{--c:#003544;box-shadow:none;animation:pulse 1.4s infinite}
 .badge.cache{color:var(--amb);border-color:rgba(255,181,71,.45)}
+@keyframes flash{0%{box-shadow:0 0 0 0 rgba(0,229,255,.9)}100%{box-shadow:0 0 0 16px rgba(0,229,255,0)}}
+.badge.live.flash{animation:flash 1.2s var(--ease) 2}
 .lctools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
 .chartbox{position:relative;border-radius:12px;background:radial-gradient(120% 90% at 50% 0%,rgba(0,60,110,.22),rgba(1,8,18,.82) 70%);border:1px solid var(--ln);overflow:hidden}
-#lc{display:block;width:100%;height:clamp(270px,39vh,450px);touch-action:pan-y;cursor:crosshair}
+#lc{display:block;width:100%;height:clamp(230px,calc(100svh - 540px),440px);touch-action:pan-y;cursor:crosshair}
+@media(max-width:1099px){#lc{height:clamp(260px,42svh,420px)}}
 .sigwrap{position:relative;border-top:1px dashed rgba(0,229,255,.22);background:rgba(0,10,22,.5)}
 #sig{display:block;width:100%;height:100px;touch-action:pan-y;cursor:pointer}
 .sigh{position:absolute;left:0;right:0;height:28px;margin-top:-14px;top:50%;touch-action:none;cursor:ns-resize;display:flex;align-items:center}
@@ -167,6 +177,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px
 .sigh span{margin-left:5px;padding:3px 7px;border-radius:8px;background:var(--cy);color:#012230;font:700 13px/1 var(--f2);box-shadow:0 0 16px rgba(0,229,255,.7);white-space:nowrap}
 .sigh span::before{content:"";display:inline-block;width:7px;height:9px;margin-right:5px;vertical-align:-1px;background:linear-gradient(#012230,#012230) top/100% 1.5px no-repeat,linear-gradient(#012230,#012230) center/100% 1.5px no-repeat,linear-gradient(#012230,#012230) bottom/100% 1.5px no-repeat;opacity:.7}
 .sigh:hover span,.sigh.drag span{box-shadow:0 0 0 3px rgba(0,229,255,.3),0 0 22px rgba(0,229,255,.9)}
+@media(pointer:coarse){.sigh{right:auto;width:110px;height:44px;margin-top:-22px}}
 .under{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:12px}
 .under .legend{margin:0;flex:1 1 380px}
 .zoomer{display:flex;gap:6px;margin-left:auto}
@@ -183,20 +194,27 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px
 .dips{display:flex;gap:8px;padding:12px 0 2px}
 .dip{flex:none;display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-height:54px;padding:7px 13px;border-radius:12px;border:1px solid var(--ln);background:rgba(0,229,255,.03);font-size:13.5px;color:var(--dim);transition:background .2s,border-color .2s,transform .15s,box-shadow .2s}
 .dip b{font-family:var(--fd);font-size:18px;font-weight:600;letter-spacing:.02em;color:var(--ink);display:flex;align-items:center;gap:7px}
-.dip:hover{transform:translateY(-2px);border-color:var(--ln2)}
+.dip:hover{border-color:var(--ln2)}
+@media(hover:hover){.dip:hover{transform:translateY(-2px)}}
 .dip[aria-pressed=true]{background:rgba(0,229,255,.14);border-color:var(--cy);box-shadow:0 0 22px rgba(0,229,255,.2)}
 .dip.v-x b .dot{--c:var(--red)}.dip.v-u b .dot{--c:var(--amb)}.dip.v-n b .dot{--c:var(--mut);box-shadow:none}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13.5px;color:var(--dim);margin-top:10px}
 .legend span{display:inline-flex;align-items:center;gap:7px}
-@media(max-width:640px){.lchead{grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "src" "tools"}.lctools select{flex:1}}
+@media(max-width:640px){.lchead{grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "src" "tools"}.lctools{justify-content:flex-start}.lctools select{flex:1 1 100%}}
+.mini{display:none;width:100%;align-items:center;gap:10px;margin-top:10px;min-height:48px;padding:8px 12px;border-radius:12px;border:1px solid color-mix(in srgb,var(--vc,var(--cy)) 55%,transparent);background:color-mix(in srgb,var(--vc,var(--cy)) 12%,rgba(2,10,22,.8));text-align:left;font-size:15px}
+.mini .dot{--c:var(--vc,var(--cy))}
+.mini .mt{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini .ms{font:700 19px var(--fd);color:var(--vc,var(--cy))}
+.mini .mgo{color:var(--cy2);font-size:14px;white-space:nowrap}
+@media(max-width:1099px){.mini:not([hidden]){display:flex}}
 @media(max-width:560px){#lc{height:290px}#sig{height:92px}.lchead h3{font-size:23px}.under .legend{font-size:12.5px;gap:4px 12px}}
 
 /* ---------- rail: detection readouts */
 .sens{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:end}
 .sens label{font-family:var(--fd);font-weight:600;font-size:22px;letter-spacing:.015em;line-height:1.1}
 .sens label small{display:block;font:400 14px var(--f2);color:var(--dim);margin-top:3px;letter-spacing:0}
-.sens .val{font-family:var(--fd);font-weight:700;font-size:54px;color:var(--cy);text-shadow:0 0 24px rgba(0,229,255,.55);text-align:right;line-height:.9}
-.sens .val small{font-size:30px;margin-left:2px;color:var(--cy2)}
+.sens .val{font-family:var(--fd);font-weight:700;font-size:46px;color:var(--ink);text-align:right;line-height:.9}
+.sens .val small{font-size:28px;margin-left:2px;color:var(--cy)}
 .sens .ends{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--mut);grid-column:1/-1;margin-top:-6px}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:transparent;grid-column:1/-1;margin:4px 0 0;touch-action:pan-y}
 input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:99px;background:linear-gradient(90deg,rgba(0,229,255,.22),var(--cy) var(--pct,50%),rgba(255,255,255,.08) var(--pct,50%))}
@@ -207,11 +225,11 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--ln);border-radius:12px;background:rgba(0,229,255,.04);overflow:hidden}
 .tile{padding:10px 4px 10px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:3px;transition:opacity .3s;border-left:1px solid var(--ln)}
 .tile:first-child{border-left:0}
-.tile b{font-family:var(--fd);font-weight:700;font-size:38px;line-height:1;color:var(--tc,var(--ink));text-shadow:0 0 22px color-mix(in srgb,var(--tc,#fff) 45%,transparent)}
-.tile span{font-size:12.5px;color:var(--dim);line-height:1.25}
+.tile b{font-family:var(--fd);font-weight:700;font-size:38px;line-height:1;color:var(--tc,var(--ink))}
+.tile span{font-size:13px;color:var(--dim);line-height:1.25}
 .tile .dot{width:7px;height:7px;margin-right:5px;vertical-align:1px}
 .tile.k{--tc:var(--cy)}.tile.u{--tc:var(--amb)}.tile.x{--tc:var(--red)}
-.tile.off{opacity:.45}
+.tile.off b{opacity:.45}
 .caught{margin-top:12px}
 .caught[hidden]{display:none}
 .caught .ct{display:flex;align-items:baseline;gap:7px;font-size:14px;color:var(--dim);margin-bottom:6px}
@@ -227,6 +245,8 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .vph .btn{min-width:44px;padding:0 10px}
 #insub{display:block;font-size:13.5px;color:var(--mut);margin:-6px 0 12px}
 .vempty{display:none;padding:18px 4px 6px;color:var(--dim);font-size:16px;text-align:center}
+#vemptytxt{display:flex;flex-direction:column;align-items:center;gap:12px}
+#vemptytxt .btn{white-space:normal;text-align:center;line-height:1.25;padding-block:8px;max-width:100%}
 .vempty svg{display:block;margin:0 auto 12px;opacity:.9}
 #vpanel.empty .vempty{display:block}
 #vpanel.empty .verdict,#vpanel.empty #insub,#vpanel.empty .vph .btn,#vpanel.empty #evbtn{display:none}
@@ -238,10 +258,10 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .gauge .gt{stroke:rgba(255,255,255,.08)}
 .gauge .gv{stroke:var(--vc,var(--cy));stroke-linecap:round;stroke-dasharray:100;filter:drop-shadow(0 0 6px var(--vc,var(--cy)));transition:stroke-dashoffset 1s var(--ease)}
 .gauge b{font-family:var(--fd);font-size:30px;font-weight:700;line-height:1}
-.gauge b small{font-size:16px;color:var(--dim)}
+.gauge b small{font-size:13px;color:var(--dim);font-weight:600;margin-left:1px}
 .vl{font-size:13.5px;color:var(--dim)}
-.vt{font-family:var(--fd);font-weight:700;font-size:clamp(26px,2.2vw,31px);color:var(--vc,var(--cy));line-height:1.04;margin:2px 0 3px;letter-spacing:.01em;text-shadow:0 0 22px color-mix(in srgb,var(--vc,var(--cy)) 40%,transparent)}
-.gl{font-size:12.5px;color:var(--mut)}
+.vt{font-family:var(--fd);font-weight:700;font-size:clamp(22px,1.8vw,27px);color:var(--vc,var(--cy));line-height:1.06;margin:2px 0 3px;letter-spacing:.01em;text-wrap:balance}
+.gl{font-size:13px;color:var(--mut)}
 .verdict p{margin:0;font-size:15.5px;line-height:1.5}
 #evbtn{width:100%;margin-top:12px}
 .fact{font-size:17px;line-height:1.55;min-height:4.7em;margin:0}
@@ -249,10 +269,11 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 
 /* ---------- rail: planets + orbit */
 .plist{display:flex;flex-direction:column;gap:8px}
-.pl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:3px 12px;align-items:center;padding:11px 12px;border-radius:12px;border:1px solid var(--ln);background:rgba(0,229,255,.03);text-align:left;width:100%;transition:background .2s,border-color .2s,transform .15s}
+.pl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;align-items:center;padding:9px 12px;border-radius:12px;border:1px solid var(--ln);background:rgba(0,229,255,.03);text-align:left;width:100%;transition:background .2s,border-color .2s,transform .15s}
 .pl:hover,.pl[aria-pressed=true]{background:rgba(0,229,255,.1);border-color:var(--ln2)}
-.pl:hover{transform:translateX(2px)}
-.pl .pn{font-family:var(--fd);font-weight:600;font-size:20px;letter-spacing:.015em}
+@media(hover:hover){.pl:hover{transform:translateX(2px)}}
+.pl .pn{font-family:var(--fd);font-weight:600;font-size:19px;letter-spacing:.015em}
+.disp{display:inline-block;vertical-align:2px;margin-left:6px;padding:1px 7px;border-radius:99px;border:1px solid rgba(255,181,71,.5);color:var(--amb);font:600 12.5px var(--f2);letter-spacing:0}
 .pl .pm{grid-column:2/4;color:var(--dim);font-size:13.5px}
 .pl .py{font:500 13px var(--fm);color:var(--cy2)}
 .pl .sw{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
@@ -260,6 +281,9 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 
 /* ---------- evidence */
 #insp[hidden],#foldp[hidden]{display:none}
+.istep{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--dim)}
+.istep .btn{min-width:44px;padding:0 10px}
+.istep span{min-width:92px;text-align:center}
 .ins{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}
 @media(max-width:760px){.ins{grid-template-columns:minmax(0,1fr)}}
 #zc{display:block;width:100%;height:230px;border-radius:12px;background:rgba(1,8,18,.75);border:1px solid var(--ln)}
@@ -267,7 +291,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .anicap{font-size:13.5px;color:var(--mut);margin-top:6px}
 .facts3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 16px}
 .facts3 div{padding:10px 12px;border-radius:12px;background:rgba(0,229,255,.05);border:1px solid var(--ln)}
-.facts3 dt{font-size:12.5px;color:var(--mut)}
+.facts3 dt{font-size:13px;color:var(--mut)}
 .facts3 dd{margin:0;font-family:var(--fd);font-weight:700;font-size:28px;line-height:1.1}
 .why{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 @media(max-width:560px){.facts3 dd{font-size:22px}}
@@ -296,8 +320,9 @@ section.band{padding-block:46px 8px}
 .bandh p{margin:0;color:var(--dim);max-width:70ch}
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px}
 .card{position:relative;display:flex;flex-direction:column;gap:6px;padding:18px;border-radius:var(--r);border:1px solid rgba(255,92,114,.26);background:radial-gradient(120% 80% at 100% 0%,rgba(255,92,114,.12),transparent 60%),rgba(7,17,34,.8);text-align:left;transition:transform .25s var(--ease),border-color .2s,box-shadow .25s;min-height:210px;overflow:hidden}
-.card:hover{transform:translateY(-4px);border-color:rgba(255,92,114,.75);box-shadow:0 18px 46px rgba(255,92,114,.16)}
-.card .lab{align-self:flex-start;font-size:12.5px;color:#ffb0bb;font-weight:600;padding:3px 9px;border-radius:99px;border:1px solid rgba(255,92,114,.4);background:rgba(255,92,114,.08)}
+.card:hover{border-color:rgba(255,92,114,.75);box-shadow:0 18px 46px rgba(255,92,114,.16)}
+@media(hover:hover){.card:hover{transform:translateY(-4px)}}
+.card .lab{align-self:flex-start;font-size:13px;color:#ffb0bb;font-weight:600;padding:3px 9px;border-radius:99px;border:1px solid rgba(255,92,114,.4);background:rgba(255,92,114,.08)}
 .card h3{font-size:27px;margin-top:4px}
 .card p{margin:0;font-size:14.5px;color:var(--dim);line-height:1.45}
 .card canvas{width:100%;height:56px;display:block;margin-top:auto}
@@ -306,19 +331,19 @@ section.band{padding-block:46px 8px}
 .tlp{display:flex;flex-direction:column}.tlp #tl{flex:1;min-height:250px}
 .newp{grid-column:1/-1}
 @media(max-width:980px){.explore{grid-template-columns:minmax(0,1fr)}}
-#skymap{display:block;width:100%;aspect-ratio:2/1;max-height:540px;cursor:pointer;touch-action:pan-y}
+#skymap{display:block;width:100%;aspect-ratio:2/1;max-height:540px;cursor:pointer;touch-action:manipulation}
 #tl{display:block;width:100%;height:250px}
 #tlnote{margin:10px 0 0}
 .mkeys{display:flex;flex-wrap:wrap;gap:6px 8px;margin-top:10px}
 .mk{display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 12px;border-radius:99px;border:1px solid var(--ln);background:transparent;font-size:13.5px;color:var(--dim)}
-.mk[aria-pressed=false]{opacity:.42}
+.mk[aria-pressed=false]{color:var(--mut);border-style:dashed}.mk[aria-pressed=false] .dot{opacity:.3;box-shadow:none}.mk[aria-pressed=false] b{color:var(--mut)}
 .mk b{color:var(--ink);font-weight:600}
 .newest{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:0 24px}
 .newest li button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%;text-align:left;padding:11px 6px;border:0;border-bottom:1px solid rgba(0,229,255,.08);background:transparent;min-height:54px;border-radius:8px}
 .newest li button:hover{background:rgba(0,229,255,.06)}
 .newest .t{font-weight:600}
 .newest .s{grid-column:1/-1;color:var(--dim);font-size:13.5px}
-.newest .d{color:var(--cy2);font:500 12.5px var(--fm)}
+.newest .d{color:var(--cy2);font:500 13px var(--fm)}
 .how{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:30px}
 .step{position:relative;padding:18px;border-radius:var(--r);border:1px solid var(--ln);background:var(--p)}
 .step svg{display:block;margin-bottom:12px;filter:drop-shadow(0 0 8px rgba(0,229,255,.5))}
@@ -337,10 +362,15 @@ footer a{color:var(--dim)}
 #boot b{font-family:var(--fd);font-size:40px;font-weight:700;letter-spacing:.03em}
 #boot b span{color:var(--cy)}
 #boot small{color:var(--dim);font-size:15px;text-align:center;padding-inline:20px}
+.skip{position:absolute;left:12px;top:-60px;z-index:90;padding:10px 16px;border-radius:10px;background:var(--cy);color:#012230;font-weight:700;text-decoration:none}
+.skip:focus{top:10px}
+.dym{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#skyhint .btn{margin-left:8px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
+<a class="skip" href="#lcp">Skip to the light curve</a>
 <canvas id="sky" aria-hidden="true"></canvas>
 <div id="boot" role="status"><div class="ring"></div><b>Exo<span>Hunter</span></b><div class="bar"><i id="bootbar"></i></div><small id="bootmsg">Downloading the NASA Exoplanet Archive catalog…</small></div>
 
@@ -366,17 +396,17 @@ footer a{color:var(--dim)}
 <section class="wrap" aria-label="Introduction">
  <div class="intro">
   <h1>Hunt for planets in <em>real NASA starlight</em></h1>
-  <p>Every dot is a real brightness measurement from the TESS, Kepler or K2 space telescopes. Find the dips, then decide: planet, or false alarm?</p>
+  <p>Every dot is a real brightness measurement from NASA's TESS, Kepler or K2 space telescopes. Find the dips, then decide: planet, or false alarm?</p>
  </div>
  <nav class="picks scroll" id="picks" aria-label="Quick picks"></nav>
 </section>
 
 <div class="wrap console">
- <article class="panel hud" id="dossier" aria-live="polite">
+ <article class="panel hud" id="dossier">
   <div class="starviz" id="starviz"><i></i></div>
   <div class="hudname">
    <div class="hudtop"><span class="kind" id="tkind"><i class="dot"></i><span>Loading…</span></span><span class="alt" id="talt"></span></div>
-   <h2 id="tname">—</h2>
+   <h2 id="tname" tabindex="-1">—</h2>
    <div class="starcap" id="starcap"></div>
   </div>
   <dl class="kv num" id="tkv"></dl>
@@ -390,7 +420,7 @@ footer a{color:var(--dim)}
     <div class="lctools">
      <label class="sr" for="srcsel">Choose observation</label>
      <select id="srcsel" aria-label="Choose which telescope observation to load"></select>
-     <div class="seg" role="group" aria-label="Display"><button type="button" id="vflat" aria-pressed="true">Flattened</button><button type="button" id="vraw" aria-pressed="false">Raw</button></div>
+     <div class="seg" role="group" aria-label="Display"><button type="button" id="vflat" aria-pressed="true" title="Slow brightness drifts removed, so short dips stand out">Flattened</button><button type="button" id="vraw" aria-pressed="false" title="The measurements as NASA delivered them">Raw</button></div>
     </div>
    </div>
    <div class="chartbox">
@@ -402,16 +432,17 @@ footer a{color:var(--dim)}
     </div>
     <div class="overlay" id="lcov" hidden></div>
    </div>
+   <button type="button" class="mini" id="mini" hidden><i class="dot"></i><span class="mt"></span><span class="ms num"></span><span class="mgo">Verdict ↓</span></button>
    <div class="under"><div class="legend" id="legend"></div><div class="zoomer"><button class="btn sm" type="button" id="zin" aria-label="Zoom in">+</button><button class="btn sm" type="button" id="zout" aria-label="Zoom out">−</button><button class="btn sm" type="button" id="zreset" aria-label="Show all data">Show all</button></div></div>
    <div class="dips scroll" id="dips" aria-label="Flagged dips"></div>
   </article>
 
   <article class="panel pin" id="insp" hidden>
-   <div class="ph"><h3>The evidence</h3><span class="hint">Close-up, a to-scale model, and the checks real planet hunters run</span></div>
+   <div class="ph"><h3>The evidence</h3><div class="istep"><button class="btn sm" type="button" id="iprev" aria-label="Previous dip">‹</button><span id="ipos" class="num"></span><button class="btn sm" type="button" id="inext" aria-label="Next dip">›</button></div></div>
    <div class="ins">
     <div>
-     <canvas id="zc" aria-label="Close-up of the selected dip with the best-fitting transit shape"></canvas>
-     <canvas id="anim" aria-label="Animation of what could be causing this dip, drawn to scale"></canvas>
+     <canvas id="zc" role="img" aria-label="Close-up of the selected dip with the best-fitting transit shape"></canvas>
+     <canvas id="anim" role="img" aria-label="Animation of what could be causing this dip, drawn to scale"></canvas>
      <div class="anicap" id="anicap"></div>
     </div>
     <div>
@@ -426,11 +457,11 @@ footer a{color:var(--dim)}
    <div class="fold">
     <div>
      <div class="foldbar" id="foldbar"></div>
-     <canvas id="fc" aria-label="Light curve folded on the chosen orbital period"></canvas>
+     <canvas id="fc" role="img" aria-label="Light curve folded on the chosen orbital period"></canvas>
     </div>
     <div>
-     <div class="foldbar"><button class="btn pri" id="blsgo" type="button">Search for a period (BLS)</button><span class="hint" id="blshint">Tests thousands of possible orbits</span></div>
-     <canvas id="bc" aria-label="Period search result: signal strength at each trial orbital period"></canvas>
+     <div class="foldbar"><button class="btn pri" id="blsgo" type="button">Find the orbit</button><span class="hint" id="blshint">A period search (BLS) that tests 5,200 possible orbits</span></div>
+     <canvas id="bc" role="img" aria-label="Period search result: signal strength at each trial orbital period"></canvas>
      <div class="blsout" id="blsout"></div>
     </div>
    </div>
@@ -438,22 +469,22 @@ footer a{color:var(--dim)}
  </div>
 
  <aside class="rail" aria-label="Detection and verdict">
-  <article class="panel pin empty" id="vpanel" style="--d:.1s" aria-live="polite">
+  <article class="panel pin empty" id="vpanel" style="--d:.1s">
    <div class="vph"><h3 id="inh">Verdict</h3><button class="btn sm" type="button" id="prevdip" aria-label="Previous dip">‹</button><button class="btn sm" type="button" id="nextdip" aria-label="Next dip">›</button></div>
    <span id="insub"></span>
    <div class="verdict" id="verdict"></div>
-   <div class="vempty" id="vempty"><svg width="64" height="40" viewBox="0 0 64 40" fill="none" aria-hidden="true"><path d="M2 12h16l5 16h18l5-16h16" stroke="#00e5ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="32" cy="28" r="9" stroke="#8cf5ff" stroke-width="1.6" stroke-dasharray="3 3"/></svg><span id="vemptytxt">Waiting for a light curve…</span></div>
+   <div class="vempty" id="vempty"><svg width="64" height="40" viewBox="0 0 64 40" fill="none" aria-hidden="true"><path d="M2 12h16l5 16h18l5-16h16" stroke="#00e5ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="32" cy="28" r="9" stroke="#8cf5ff" stroke-width="1.6" stroke-dasharray="3 3"/></svg><div id="vemptytxt">Waiting for a light curve…</div></div>
    <button class="btn" type="button" id="evbtn">See the evidence</button>
   </article>
 
   <article class="panel pin" id="detp" style="--d:.14s">
    <div class="sens">
-    <label for="sens">Detection threshold<small>How far below the noise a dip must reach</small></label>
-    <div class="val num" id="sensval">7.2<small>σ</small></div>
+    <label for="sens">Detection threshold<small>σ (sigma) is the star’s normal flicker. A dip must be this many times deeper to be flagged.</small></label>
+    <div class="val num" id="sensval" title="σ (sigma) = how much this star normally flickers">7.2<small>σ</small></div>
     <input type="range" id="sens" min="0" max="100" step="1" value="46" aria-describedby="sensdesc">
     <div class="ends" id="sensdesc"><span>Strict: only strong dips</span><span>Sensitive: faint dips too</span></div>
    </div>
-   <div class="tally num" id="tally" aria-live="polite"></div>
+   <div class="tally num" id="tally"></div>
   </article>
 
   <article class="panel pin" id="planets" style="--d:.18s">
@@ -468,13 +499,13 @@ footer a{color:var(--dim)}
 
   <article class="panel pin" id="orbitp" style="--d:.22s">
    <div class="ph"><h3>Orbits from above</h3><span class="hint">to scale in distance</span></div>
-   <canvas id="orbit" aria-label="Animated top-down view of the planets' orbits"></canvas>
+   <canvas id="orbit" role="img" aria-label="Animated top-down view of the planets' orbits"></canvas>
   </article>
  </aside>
 </div>
 
 <section class="wrap band" id="falsealarms">
- <div class="bandh"><h2>False alarm gallery</h2><p>Real stars whose dips fool a careless planet hunter. Open one, then click its dips to see the evidence.</p></div>
+ <div class="bandh"><h2>False alarm gallery</h2><p>Real stars whose dips fool a careless planet hunter. Open one and watch the checks catch it.</p></div>
  <div class="gal" id="gal"></div>
 </section>
 
@@ -483,12 +514,12 @@ footer a{color:var(--dim)}
  <div class="explore">
   <article class="panel pin">
    <div class="ph"><h3>Sky map</h3><span class="hint" id="skyhint">Each dot is a star with planets</span></div>
-   <canvas id="skymap" aria-label="Map of the whole sky showing every known planet host star"></canvas>
+   <canvas id="skymap" role="img" aria-label="Map of the whole sky showing every known planet host star"></canvas>
    <div class="mkeys" id="mkeys"></div>
   </article>
   <article class="panel pin tlp">
    <div class="ph"><h3>Discoveries by year</h3><span class="hint num" id="tlread"></span></div>
-   <canvas id="tl" aria-label="Number of exoplanets discovered each year, by method"></canvas>
+   <canvas id="tl" role="img" aria-label="Number of exoplanets discovered each year, by method"></canvas>
    <p class="hint" id="tlnote"></p>
   </article>
   <article class="panel pin newp">
@@ -504,7 +535,7 @@ footer a{color:var(--dim)}
   <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 30a16 16 0 0 1 16-16"/><path d="M8 30l9-9"/><circle cx="25" cy="13" r="3"/><path d="M14 32h-8M30 24a6 6 0 0 0-6-6M34 24a10 10 0 0 0-10-10"/></svg><b>Real data</b><p>The catalog is NASA's Exoplanet Archive. Light curves are the official TESS, Kepler and K2 files, streamed straight from NASA's MAST archive and read in your browser.</p></div>
   <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 14c5-7 9 7 14 0s9 7 14 0 4-2 4-2"/><path d="M4 28h32" stroke="#8cf5ff"/><path d="M20 19v4m-2-2 2 2 2-2"/></svg><b>Flatten</b><p>Stars drift slowly in brightness. A running median follows that drift and divides it out, so short dips stand out.</p></div>
   <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h11l3 12h6l3-12h11"/><rect x="15" y="9" width="10" height="21" rx="2" stroke="#ffb547" stroke-dasharray="3 3"/></svg><b>Flag dips</b><p>A sliding box tests durations from minutes to half a day. A dip is flagged when it sits deeper than the noise by your chosen number of sigmas (σ).</p></div>
-  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="20" cy="20" r="15"/><path d="m13 20 5 5 9-10"/></svg><b>Vet</b><p>Each dip faces the checks real planet hunters use: size, shape, repeats, odd/even depths, secondary eclipses, star wobble, and NASA's own predicted transit times.</p></div>
+  <div class="step"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#00e5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="20" cy="20" r="15"/><path d="m13 20 5 5 9-10"/></svg><b>Vet</b><p>Each dip faces the checks real planet hunters use: NASA's transit timetable and the expected depth, size, shape, repeats, odd/even depths, secondary eclipses, image (centroid) shifts, and whether its length fits the star.</p></div>
  </div>
 </section>
 </main>
@@ -514,6 +545,7 @@ footer a{color:var(--dim)}
  <p>ExoHunter's vetting is a teaching tool. Real confirmation needs follow-up observations, like spectroscopy and high-resolution imaging.</p>
 </footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="sr" id="announce" aria-live="polite"></div>
 
 <script src="exohunter.js"></script>
 </body>

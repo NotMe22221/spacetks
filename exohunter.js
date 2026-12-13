@@ -11,8 +11,11 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const fin = x => typeof x === 'number' && isFinite(x);
 const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '');
 const slug = s => String(s || '').toLowerCase().replace(/'/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const fmt = (x, d = 0) => fin(x) ? x.toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }) : '—';
-const sig = (x, n = 3) => fin(x) ? Number(x.toPrecision(n)).toLocaleString('en-US', { maximumFractionDigits: 12 }) : '—';
+const NF = {}, nf = d => NF[d] ||= new Intl.NumberFormat('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }), NF12 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 12 });
+const fmt = (x, d = 0) => fin(x) ? nf(d).format(x).replace(/^-(?=0(\.0*)?$)/, '') : '—';
+const sig = (x, n = 3) => fin(x) ? NF12.format(Number(x.toPrecision(n))) : '—';
+// signed percentage for axis ticks: snaps tiny float residue to 0 so the axis never says "−0%"
+const fmtPct = (v, n = 3, step = 0) => { if (step && Math.abs(v) < step * 1e-6) v = 0; return (v > 0 ? '+' : v < 0 ? '−' : '') + sig(Math.abs(v * 100), n) + '%'; };
 const median = a => { const b = Float64Array.from(a).sort(); const n = b.length; return n ? (n % 2 ? b[n >> 1] : (b[n / 2 - 1] + b[n / 2]) / 2) : NaN; };
 const mad = (a, m) => { if (!a.length) return NaN; m = m ?? median(a); return median(Array.from(a, v => Math.abs(v - m))) * 1.4826; };
 const pct = (a, p) => { const b = Float64Array.from(a).sort(); return b.length ? b[clamp(Math.round(p / 100 * (b.length - 1)), 0, b.length - 1)] : NaN; };
@@ -24,15 +27,25 @@ const C = { cy: '#00e5ff', cy2: '#8cf5ff', amb: '#ffb547', red: '#ff5c72', vio: 
 const PCOL = ['#00e5ff', '#ffb547', '#b493ff', '#ff82c9', '#43f0b4', '#7db4ff', '#ffe066', '#ff9b6b', '#9fffe0'];
 const MCOL = { 'Transit': C.cy, 'Radial Velocity': C.amb, 'Microlensing': C.vio, 'Imaging': C.pink };
 const S3 = 'https://stpubdata.s3.amazonaws.com';
-const SESAME = 'https://cds.unistra.fr/cgi-bin/nph-sesame/-oxpI/S?';
+const SESAME = 'https://cds.unistra.fr/cgi-bin/nph-sesame/-oxpIF/S?';
+// Orbital periods (days) of the two stars in planet hosts whose stars eclipse each other
+const BIN_P = { 'Kepler-16': 41.0792, 'Kepler-34': 27.7958, 'Kepler-35': 20.7337, 'Kepler-38': 18.7953, 'Kepler-47': 7.4484, 'PH1': 20.0002, 'Kepler-413': 10.1161, 'Kepler-453': 27.322, 'Kepler-1647': 11.2588, 'Kepler-1661': 28.1626, 'TOI-1338 A': 14.6086, 'TIC 172900988 Aa': 19.6577, 'Kepler-1660 A': 18.6122 };
 const RSUN_RE = 109.08, RSUN_RJ = 9.731, RSUN_AU = 0.00465047;
 
 let toastT;
 function toast(msg, ms = 4200) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
 
+const csize = new WeakMap(), credraw = new Map();
+const cro = new ResizeObserver(es => {
+  const fns = new Set();
+  for (const e of es) { const r = e.contentRect, old = csize.get(e.target); csize.set(e.target, [r.width, r.height]); if ((!old || old[0] !== r.width || old[1] !== r.height) && r.width > 0) { const f = credraw.get(e.target); if (f) fns.add(f); } }
+  for (const f of fns) f();
+});
+function watchCanvas(c, redraw) { if (redraw) credraw.set(c, redraw); cro.observe(c); }
 function canvas2d(c) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-  const w = c.clientWidth || 300, h = c.clientHeight || 150;
+  let sz = csize.get(c); if (!sz || !sz[0]) { if (!sz) cro.observe(c); sz = [c.clientWidth, c.clientHeight]; }
+  const w = sz[0] || 300, h = sz[1] || 150;
   const W = Math.round(w * dpr), H = Math.round(h * dpr);
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
   const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
@@ -61,18 +74,21 @@ const S = {
 const anims = new Set();
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sky = (() => {
-  const c = $('#sky'), g = c.getContext('2d'); let stars = [], w = 0, h = 0;
-  function resize() {
-    const dpr = Math.min(devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight;
-    c.width = w * dpr; c.height = h * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    stars = Array.from({ length: Math.round(w * h / 4200) }, () => ({ x: Math.random() * w, y: Math.random() * h, r: Math.random() ** 3 * 1.7 + 0.25, a: Math.random() * 0.7 + 0.2, p: Math.random() * 6.28, s: Math.random() * 0.7 + 0.2, c: Math.random() < 0.16 ? (Math.random() < 0.5 ? '190,225,255' : '255,222,190') : '255,255,255' }));
-    draw(performance.now());
+  const c = $('#sky'), g = c.getContext('2d'); let stars = [], w = 0, h = 0, H = 0;
+  function resize() { // new stars only when the width changes: phones resize as their address bar hides
+    const dpr = Math.min(devicePixelRatio || 1, 2), nw = innerWidth, nh = innerHeight;
+    c.width = nw * dpr; c.height = nh * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (nw !== w || !stars.length) {
+      H = Math.max(nh, screen.height || 0);
+      stars = Array.from({ length: Math.round(nw * H / 4200) }, () => ({ x: Math.random() * nw, y: Math.random() * H, r: Math.random() ** 3 * 1.7 + 0.25, a: Math.random() * 0.7 + 0.2, p: Math.random() * 6.28, s: Math.random() * 0.7 + 0.2, c: Math.random() < 0.16 ? (Math.random() < 0.5 ? '190,225,255' : '255,222,190') : '255,255,255' }));
+    }
+    w = nw; h = nh; draw(performance.now());
   }
   function draw(t) {
     g.clearRect(0, 0, w, h);
     for (const s of stars) {
+      const y = reduceMotion ? s.y : (s.y + t * 0.0035 * s.s) % H; if (y > h + 2) continue;
       const a = s.a * (reduceMotion ? 1 : 0.62 + 0.38 * Math.sin(t * 0.0011 * s.s + s.p));
-      const y = reduceMotion ? s.y : (s.y + t * 0.0035 * s.s) % h;
       g.fillStyle = `rgba(${s.c},${a.toFixed(3)})`; g.beginPath(); g.arc(s.x, y, s.r, 0, 6.2832); g.fill();
     }
   }
@@ -128,15 +144,17 @@ function ingest(cat) {
   }
 }
 
+const ALIAS = { 'Proxima Cen': ['Proxima Centauri', 'Proxima'], '51 Peg': ['51 Pegasi'], 'tau Cet': ['Tau Ceti'], "Barnard's star": ['Barnards Star'], 'eps Eri': ['Epsilon Eridani'], 'KOI-351': ['Kepler-90'], 'eps Ind A': ['Epsilon Indi'], 'bet Pic': ['Beta Pictoris'], '55 Cnc': ['55 Cancri'], 'GJ 581': ['Gliese 581'], 'GJ 436': ['Gliese 436'], 'GJ 1214': ['Gliese 1214'], 'GJ 876': ['Gliese 876'], 'GJ 667 C': ['Gliese 667 C'], 'HD 39091': ['Pi Mensae', 'pi Men'], 'TOI-1338 A': ['TOI-1338'], 'ups And': ['Upsilon Andromedae'], '47 UMa': ['47 Ursae Majoris'], 'tau Boo': ['Tau Bootis'], 'gam Cep': ['Gamma Cephei'], 'alf Tau': ['Aldebaran'], 'eps Tau': ['Epsilon Tauri'], 'HD 209458': ['Osiris'], 'Kepler-1660 A': ['Kepler-1660'] };
 function buildIndex() {
   const ix = [];
   const add = (key, item) => { const k = norm(key); if (k) ix.push({ k, item }); };
   for (const h of S.hosts.values()) {
-    const item = { type: 'host', h, label: h.name };
+    const item = { type: 'host', h, label: h.name }, al = ALIAS[h.name] || [];
     add(h.name, item); if (h.hd) add(h.hd, item); if (h.hip) add(h.hip, item);
     if (h.tic) add('TIC ' + h.tic, item); if (h.kic) add('KIC ' + h.kic, item); if (h.epic) add('EPIC ' + h.epic, item);
     if (h.koi) add(h.koi, item);
-    for (const p of h.planets) add(p.n, { type: 'planet', h, p, label: p.n });
+    for (const a of al) add(a, item);
+    for (const p of h.planets) { const it = { type: 'planet', h, p, label: p.n }; add(p.n, it); for (const a of al) add(a + ' ' + p.letter, it); }
   }
   for (const f of S.fa.values()) {
     const item = { type: 'fa', f, label: f.name };
@@ -159,7 +177,29 @@ function search(q) {
     const id = item.type + ':' + (item.p?.n || item.h?.name || item.f?.id);
     if (!seen.has(id) || seen.get(id).s < s) seen.set(id, { s, item });
   }
-  return [...seen.values()].sort((a, b) => b.s - a.s || a.item.label.localeCompare(b.item.label)).slice(0, 9).map(x => x.item);
+  const res = [...seen.values()].sort((a, b) => b.s - a.s || a.item.label.localeCompare(b.item.label)).slice(0, 9).map(x => x.item);
+  return res.length || n.length < 4 ? res : fuzzy(n);
+}
+function lev(a, b, max) { // edit distance, giving up past max
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]; let lo = i;
+    for (let j = 1; j <= b.length; j++) { cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); lo = Math.min(lo, cur[j]); }
+    if (lo > max) return max + 1; prev = cur;
+  }
+  return prev[b.length];
+}
+function fuzzy(n) {
+  const max = n.length >= 7 ? 2 : 1, out = new Map();
+  for (const { k, item } of S.index) {
+    if (item.type === 'planet') continue;
+    const d = Math.min(lev(n, k, max), k.length > n.length ? lev(n, k.slice(0, n.length), max) + 0.5 : 9);
+    if (d > max) continue;
+    const id = item.h?.name || item.f?.id, s = d - (item.h && S.curves.has(item.h.slug) ? 0.3 : 0) - (item.type === 'fa' ? 0.3 : 0);
+    if (!out.has(id) || out.get(id).s > s) out.set(id, { s, item: { ...item, fuzzy: true } });
+  }
+  return [...out.values()].sort((a, b) => a.s - b.s).slice(0, 5).map(x => x.item);
 }
 
 // ------------------------------------------------------------------ header: catalog + live link
@@ -184,14 +224,15 @@ function tessURL(tic, sec) {
   const s = S.sectors[sec], t = pad(tic, 16), ss = pad(sec, 4);
   return `${S3}/tess/public/tid/s${ss}/${t.slice(0, 4)}/${t.slice(4, 8)}/${t.slice(8, 12)}/${t.slice(12)}/${s[0]}-s${ss}-${t}-${s[1]}-s_lc.fits`;
 }
+const withTimeout = (signal, ms) => AbortSignal.any && AbortSignal.timeout ? AbortSignal.any([signal, AbortSignal.timeout(ms)].filter(Boolean)) : signal;
 async function s3list(prefix, signal) {
-  const r = await fetch(`${S3}/?list-type=2&prefix=${encodeURIComponent(prefix)}`, { signal });
+  const r = await fetch(`${S3}/?list-type=2&prefix=${encodeURIComponent(prefix)}`, { signal: withTimeout(signal, 10000) });
   if (!r.ok) throw new Error('S3 ' + r.status);
   const x = await r.text();
   return [...x.matchAll(/<Key>([^<]+)<\/Key>/g)].map(m => m[1]);
 }
 function nTransits(p, a, b) {
-  if (!p.tr || !p.P || !p.T0 || a == null) return 0;
+  if (!p.tr || p.cb || !p.P || !p.T0 || a == null) return 0; // two-star planets keep no fixed timetable
   return Math.max(0, Math.floor((b - p.T0) / p.P) - Math.ceil((a - p.T0) / p.P) + 1);
 }
 function pDepth(p, tg) {
@@ -203,7 +244,7 @@ function pDepth(p, tg) {
 function scoreSource(src, tg) {
   let s = 0;
   for (const p of tg.planets || []) s += nTransits(p, src.a + src.toff, src.b + src.toff) * Math.sqrt(pDepth(p, tg));
-  if (src.mission === 'Kepler') s *= 3;
+  if (src.mission === 'Kepler') s = s * 3 + (tg.cb ? 1 : 0);
   return s + (src.mission === 'TESS' ? src.n / 1e4 : 0) + (src.partial ? -0.5 : 0);
 }
 async function keplerSources(kic, signal) {
@@ -457,16 +498,20 @@ function knownTransits(tg, lc) {
   const a = lc.t[0], b = lc.t[lc.t.length - 1];
   for (const p of tg.planets) {
     if (!p.tr || !p.P || !p.T0) continue;
+    const depOK = !!(p.dep || p.k || p.R);
+    // a planet circling two stars wobbles around their centre of mass: its transits shift by hours to days,
+    // and NASA's listed epoch is often the stars' eclipse, so there is no timetable to predict from
+    if (tg.cb) { out.push({ p, P: p.P, T0: p.T0 - lc.toff, D: p.D || null, dep: pDepth(p, tg), depOK, col: p.col, times: [], loose: true }); continue; }
     const T0 = p.T0 - lc.toff, times = [];
     for (let k = Math.ceil((a - T0) / p.P); k <= Math.floor((b - T0) / p.P); k++) {
       const tc = T0 + k * p.P, unc = Math.sqrt((p.T0e || 0) ** 2 + ((p.Pe || 0) * Math.abs(k)) ** 2);
       times.push({ tc, unc, n: k, cov: hasData(lc.t, tc, Math.max(0.02, (p.D || 2) / 48)) });
     }
-    out.push({ p, P: p.P, T0, D: p.D || null, dep: pDepth(p, tg), col: p.col, times });
+    out.push({ p, P: p.P, T0, D: p.D || null, dep: pDepth(p, tg), depOK, col: p.col, times });
   }
   return out;
 }
-// Published timetables drift: a tiny error in the period adds up over thousands of orbits.
+// Published timetables drift: a tiny error in the period adds up over hundreds of orbits.
 // If stacking at NASA's predicted times shows nothing but a nearby offset shows a clear, consistent dip, re-centre.
 function retime(k, A) {
   const D = (k.D || 2) / 24, cov = k.times.filter(z => z.cov);
@@ -489,10 +534,12 @@ function hasData(t, tc, hw) { const [a, b] = idxRange(t, tc - hw, tc + hw); retu
 
 // ------------------------------------------------------------------ vetting: planet or false alarm?
 function family(e, A) { // find a repeating period among similar dips
-  const sim = A.ev.filter(o => o !== e && o.snr >= 5 && Math.abs(Math.log(o.depth / e.depth)) < Math.log(2.3) && Math.abs(Math.log(o.dur / e.dur)) < Math.log(2.3));
+  const dep = x => x.depthFit || x.depth;
+  const sim = A.ev.filter(o => o !== e && o.snr >= 5 && Math.abs(Math.log(dep(o) / dep(e))) < Math.log(2.3) && Math.abs(Math.log(o.dur / e.dur)) < Math.log(2.3));
   if (!sim.length) return null;
   const pool = [e, ...sim]; let best = null;
   const t0 = A.t[0], t1 = A.t[A.n - 1];
+  const twin = x => Math.abs(Math.log(dep(x) / dep(e))) < Math.log(1.45) && Math.abs(Math.log(x.dur / e.dur)) < Math.log(1.5);
   for (const o of sim) for (let k = 1; k <= 6; k++) {
     const P = Math.abs(o.tc - e.tc) / k; if (P < 0.2) continue;
     const tol = Math.max(e.dur / 2, A.cad * 1.5, 0.03);
@@ -502,10 +549,23 @@ function family(e, A) { // find a repeating period among similar dips
       const tc = e.tc + j * P;
       if (hasData(A.t, tc, e.dur / 3 + A.cad) && !mem.some(x => Math.abs(x.tc - tc) < tol)) missed++;
     }
+    // three or more on one clock, or a pair of near-identical dips with nothing missing in between
+    const ok = mem.length >= 3 || (mem.length === 2 && k === 1 && !missed && mem.every(twin));
     const sc = mem.length - 0.8 * missed;
-    if (mem.length >= 2 && (!best || sc > best.sc + 1e-9)) best = { P, mem, missed, sc };
+    if (ok && (!best || sc > best.sc + 1e-9)) best = { P, mem, missed, sc };
   }
   return best && best.sc >= 1.2 ? best : null;
+}
+// two-star hosts: is this dip on the stars' own eclipse clock?
+function eclipseClock(e, A, tg) {
+  const Pb = BIN_P[tg.host?.name || tg.name];
+  if (!Pb) { const f = family(e, A); return f && f.mem.length >= 3 ? f.P : null; }
+  const dep = x => x.depthFit || x.depth, tol = x => Math.max(0.06, 1.2 * x.dur);
+  const strong = A.ev.filter(o => o.snr >= 6);
+  const twin = (x, pool) => pool.some(o => { if (o === x || Math.abs(Math.log(dep(o) / dep(x))) > Math.log(1.7)) return false; const d = Math.abs(o.tc - x.tc), k = Math.round(d / Pb); return k >= 1 && Math.abs(d - k * Pb) < tol(x); });
+  if (twin(e, strong)) return Pb;
+  if (!A.clockT) A.clockT = strong.filter(o => twin(o, strong)).map(o => o.tc);
+  return A.clockT.some(tc => { const q = (e.tc - tc) / Pb; return Math.abs(q - Math.round(q)) * Pb < tol(e); }) ? Pb : null;
 }
 function boxAt(A, tc, hw) { const [a, b] = idxRange(A.t, tc - hw, tc + hw); let s = 0; for (let i = a; i < b; i++) s += A.r[i]; return { n: b - a, mean: b > a ? s / (b - a) : 0 }; }
 function secondary(e, A, P) {
@@ -528,52 +588,76 @@ function centroidShift(e, A, lc) {
   return { shift: Math.hypot(dx, dy), sigma: Math.hypot(dx / sx, dy / sy) };
 }
 function sizeWord(re) {
-  return re < 0.8 ? 'smaller than Earth' : re < 1.25 ? 'Earth-size' : re < 2 ? 'a super-Earth' : re < 4 ? 'a mini-Neptune' : re < 6.5 ? 'Neptune-size' : re < 10 ? 'Saturn-size' : re < 16 ? 'Jupiter-size' : re < 25 ? 'a puffed-up giant planet' : 'bigger than any known planet';
+  return re < 0.8 ? 'smaller than Earth' : re < 1.25 ? 'Earth-size' : re < 2 ? 'a super-Earth' : re < 4 ? 'a mini-Neptune' : re < 6.5 ? 'Neptune-size' : re < 10 ? 'Saturn-size' : re < 16 ? 'Jupiter-size' : re < 26 ? 'a puffed-up giant planet' : 'bigger than any known planet';
 }
 function sizeText(re) { return re < 15 ? `${sig(re, 2)} × Earth` : `${sig(re / 11.21, 2)} × Jupiter`; }
+const ratioTxt = r => r >= 1 ? `${sig(r, 2)}× deeper than` : `${sig(1 / r, 2)}× shallower than`;
 
 function vet(e, A, tg, lc, full) {
-  const thr = threshold();
   const yes = [], no = [], warn = [];
   const depth = e.depthFit || e.depth, durH = e.dur * 24;
   const Rs = tg.Rs || tg.star?.Rs || null;
   const rc = (Rs || 1) * Math.sqrt(Math.max(depth, 1e-7));
-  const re = rc * RSUN_RE, rj = rc * RSUN_RJ;
+  let re = rc * RSUN_RE; const rj = rc * RSUN_RJ;
   const out = { depth, durH, re, rj, Rs, tests: {} };
-  // 1. NASA's predicted transit times
-  let match = null;
+  const nm = esc(tg.name);
+  // 1. NASA's timetable: is a known planet due here, and is this the depth it makes?
+  let match = null, miss = null, near = null;
   for (const k of A.known) for (const x of k.times) {
-    const tol = Math.max(0.6 * (k.D ? k.D / 24 : e.dur), 3 * x.unc, 1.5 * A.cad, 0.035);
-    const d = Math.abs(e.tc - x.tc);
-    if (d < tol && (!match || d / tol < match.q)) match = { k, x, d, q: d / tol };
+    const d = Math.abs(e.tc - x.tc), tol = Math.max(0.6 * (k.D ? k.D / 24 : e.dur), 3 * x.unc, 1.5 * A.cad, 0.035);
+    const r = depth / k.dep, depthOK = !k.depOK || (r > 1 / 3 && r < 3);
+    if (d < tol) {
+      if (depthOK && e.snr >= 3.5) { if (!match || d / tol < match.q) match = { k, x, d, q: d / tol, r, weak: e.snr < 5 }; }
+      else if (!miss) miss = { k, x, r, weak: e.snr < 3.5 };
+      continue;
+    }
+    // transits tugged early or late by other planets (Kepler-90 g arrives hours off schedule)
+    const win = Math.min(0.2 * k.P, Math.max(0.75, 3 * (k.D || 2) / 24));
+    if (d < win && e.snr >= 7 && k.depOK && r > 0.5 && r < 2 && (!near || d < near.d)) near = { k, x, d, r };
   }
+  if (match) near = null;
+  const mk = (match || near)?.k;
   if (match) {
-    const mins = Math.round(match.d * 1440);
-    yes.push(match.k.shift ? `A transit of <b>${esc(match.k.p.n)}</b> is due here once NASA's timetable is corrected for drift: in this data its transits come ${shiftTxt(match.k)} than predicted.`
-      : `NASA's ephemeris predicts a transit of <b>${esc(match.k.p.n)}</b> right here${mins > 3 ? ` (we see it ${mins} min ${e.tc > match.x.tc ? 'late' : 'early'}, within the uncertainty)` : ' (to within minutes)'}.`);
+    const mins = Math.round(match.d * 1440), p = match.k.p;
+    yes.push(match.k.shift ? `A transit of <b>${esc(p.n)}</b> is due here once NASA's timetable is corrected: in this data its transits come ${shiftTxt(match.k)} than predicted (a tiny error in the published period adds up over hundreds of orbits).`
+      : `NASA's timetable predicts a transit of <b>${esc(p.n)}</b> right here${mins > 3 ? ` (we see it ${mins} min ${e.tc > match.x.tc ? 'late' : 'early'}, within the uncertainty)` : ' (to within minutes)'}.`);
+    if (match.k.depOK) yes.push(`And it's the right depth: ${sig(depth * 100, 2)}% here, ${sig(match.k.dep * 100, 2)}% expected for ${esc(p.letter || p.n)}.`);
+    if (match.weak) warn.push(`On its own this dip is weak (${sig(e.snr, 2)}σ): noise makes dips like this now and then. The timing and the depth are what make it convincing.`);
+  } else if (near) {
+    const p = near.k.p, h = Math.abs(e.tc - near.x.tc) * 24;
+    yes.push(`It arrives ${h < 1.5 ? Math.round(h * 60) + ' minutes' : sig(h, 2) + ' hours'} ${e.tc > near.x.tc ? 'after' : 'before'} NASA's timetable for <b>${esc(p.n)}</b>, with the depth that planet makes (${sig(near.k.dep * 100, 2)}%).`);
+    yes.push(`Planets in crowded systems tug on each other, so their transits drift early or late. That is how several planets were discovered.`);
+  } else if (miss && e.snr >= 5 && !miss.weak) {
+    warn.push(`NASA's timetable has ${esc(miss.k.p.n)} crossing here, but this dip is ${ratioTxt(miss.r)} that planet makes, so something else is (also) going on.`);
+  } else if (miss && miss.weak) {
+    warn.push(`NASA's timetable has ${esc(miss.k.p.n)} crossing here, but this dip is too faint to tell whether it's the planet.`);
   }
-  // 2. single-measurement blips
-  if (e.m === 1 && !match) no.push(`It lasts a single measurement (${Math.round(A.cad * 1440)} min). A planet takes at least half an hour to cross its star; one-point drops are cosmic rays or glitches.`);
+  // 2. single-measurement blips (only meaningful for fast cadences)
+  if (e.m === 1 && !match && A.cad < 0.01) no.push(`It lasts a single measurement (${Math.round(A.cad * 1440)} min). Most transits last an hour or more, so one-point drops are usually glitches; tiny white dwarfs are the rare exception.`);
   // 3. signal strength
-  if (e.snr >= 10) yes.push(`Strong signal: <b>${sig(e.snr, 3)}σ</b> deeper than the noise.`);
-  else if (e.snr >= 7.1) yes.push(`Clear signal: <b>${sig(e.snr, 2)}σ</b> (NASA's Kepler pipeline used 7.1σ as its cutoff).`);
-  else if (e.snr >= 5) warn.push(`Weak: only ${sig(e.snr, 2)}σ. Noise produces dips like this now and then.`);
-  else no.push(`Very weak: ${sig(e.snr, 2)}σ. Random noise makes dips this deep all the time.`);
+  if (!match?.weak) {
+    if (e.snr >= 10) yes.push(`Strong signal: <b>${sig(e.snr, 3)}σ</b>, far deeper than the star's normal flicker.`);
+    else if (e.snr >= 7.1) yes.push(`Clear signal: <b>${sig(e.snr, 2)}σ</b>. Kepler required 7.1σ after adding up all of a planet's transits; one dip this strong is a good start.`);
+    else if (e.snr >= 5) warn.push(`Weak: only ${sig(e.snr, 2)}σ. Noise produces dips like this now and then.`);
+    else no.push(`Very weak: ${sig(e.snr, 2)}σ. Random noise makes dips this deep all the time.`);
+  }
   // 4. size of whatever blocks the light
   const assume = Rs ? '' : ' (assuming a Sun-size star)';
-  if (depth > 0.25 || rj > 3) no.push(`It blocks ${sig(depth * 100, 2)}% of the light, so the blocker would be about <b>${sig(rc / (Rs || 1), 2)}× the star's own width</b>${assume}. ${tg.fa === 'odd' ? 'Far too big for any planet: more like a vast cloud of dust.' : "That's a star, not a planet."}`);
-  else if (rj > 2.0) warn.push(`The blocker would be ${sizeText(re)}${assume}, bigger than any known planet. Could be a small star or brown dwarf.`);
+  if (mk && mk.p.R) { re = mk.p.R; yes.push(`Blocker size: <b>${sizeText(re)}</b>, ${sizeWord(re)}: NASA's measured size for ${esc(mk.p.n)}.`); }
+  else if (depth > 0.25 || rj > 3) no.push(tg.fa === 'odd' ? `It blocks <b>${sig(depth * 100, 2)}%</b> of the light. That's far too much for any planet: more like a vast cloud of dust or debris.` : `It blocks <b>${sig(depth * 100, 2)}%</b> of the system's light. No planet is big enough to do that: it takes a star.`);
+  else if (rj > 2.3) warn.push(`The blocker would be ${sizeText(re)}${assume}: bigger than any known planet, so maybe a small star.`);
   else if (e.snr >= 5) yes.push(`Blocker size: <b>${sizeText(re)}</b>${assume}, ${sizeWord(re)}. That fits a planet.`);
+  out.re = re;
   // 5. shape
   if (e.trap && e.snr >= 12) {
     if (e.trap.fin >= 0.4 && depth > 0.01) warn.push(`V-shaped dip with no flat bottom. Two stars grazing each other often look like this.`);
     else if (e.trap.fin <= 0.2) yes.push(`Flat-bottomed "U" shape: something fully in front of the star, as a planet should be.`);
   }
   // 6. repeats, odd/even, secondary eclipse, duration
-  let fam = full ? family(e, A) : null;
-  const P = match ? match.k.P : fam?.P;
-  if (fam && !match) yes.push(`Repeats: <b>${fam.mem.length} matching dips every ${sig(fam.P, 3)} days</b>${fam.missed ? `, though ${fam.missed} expected repeat${fam.missed > 1 ? 's are' : ' is'} missing` : ''}. Repeating on a clock is how orbits look.`);
-  else if (!match && full && e.snr >= 5 && A.t[A.n - 1] - A.t[0] > 3) warn.push(`Seen only once in this data. Planet hunters want at least two (Kepler wanted three) identical dips.`);
+  const fam = full && !tg.cb ? family(e, A) : null;
+  const P = mk ? mk.P : fam?.P;
+  if (fam && !match) yes.push(fam.mem.length === 2 ? `Two matching dips <b>${sig(fam.P, 3)} days apart</b>: a hint of an orbit, though two dips can line up by chance.` : `Repeats: <b>${fam.mem.length} matching dips every ${sig(fam.P, 3)} days</b>${fam.missed ? `, though ${fam.missed} expected repeat${fam.missed > 1 ? 's are' : ' is'} missing` : ''}. Repeating on a clock is how orbits look.`);
+  else if (!mk && !tg.cb && full && e.snr >= 5 && A.t[A.n - 1] - A.t[0] > 3) warn.push(`Seen only once in this data. Planet hunters want at least two (Kepler wanted three) identical dips.`);
   if (full && fam && fam.mem.length >= 4) {
     const odd = [], even = [];
     for (const x of fam.mem) (Math.round((x.tc - e.tc) / fam.P) % 2 ? odd : even).push(x.depth);
@@ -585,68 +669,86 @@ function vet(e, A, tg, lc, full) {
       else if (e.snr >= 10) yes.push(`Odd and even dips match in depth, so it's the same object passing every time.`);
     }
   }
-  if (full && P && e.snr >= 7) {
+  if (full && P && e.snr >= 7 && !tg.cb) {
     const sec = secondary(e, A, P); out.tests.sec = sec;
     if (sec && sec.snr > 5 && (sec.depth > 0.1 * depth || sec.depth > 0.003)) no.push(`A second, shallower dip shows up halfway between (${sig(sec.depth * 100, 2)}% deep). The companion gives off its own light, so it's a star: an eclipsing binary.`);
     else if (sec && sec.snr > 5) yes.push(`A tiny dip at half-orbit (${Math.round(sec.depth * 1e6)} ppm): possibly the planet's own glow vanishing behind the star, as seen for ultra-hot Jupiters.`);
     else if (sec && depth > 0.003) yes.push(`No secondary eclipse halfway around the orbit: the companion is dark, like a planet.`);
   }
-  if (P && Rs && (tg.Ms || tg.star?.Ms)) {
+  if (P && Rs && (tg.Ms || tg.star?.Ms) && !tg.cb) {
     const Ms = tg.Ms || tg.star.Ms, a = Math.cbrt(Ms * (P / 365.25) ** 2);
     const tmax = P * 24 / Math.PI * Math.asin(Math.min(1, Rs * RSUN_AU * (1 + Math.sqrt(depth)) / a));
     out.tests.tmax = tmax;
     if (e.snr >= 7 && durH > 1.8 * tmax && durH > 1.5) warn.push(`Lasts ${sig(durH, 2)} h, but an object circling this star every ${sig(P, 3)} days should cross in at most ${sig(tmax, 2)} h. Something doesn't add up (maybe light from another star).`);
     else if (e.snr >= 7 && durH <= 1.25 * tmax) yes.push(`Its ${sig(durH, 2)}-hour length fits an orbit of ${sig(P, 3)} days around this star.`);
   }
-  // 7. centroid motion
-  if (full && e.snr >= 8) {
+  // 7. does the star's image shift? (skipped for stars bright enough to saturate the camera)
+  const Tm = tg.Tm ?? tg.star?.Tm ?? (fin(tg.V ?? tg.star?.V) ? (tg.V ?? tg.star.V) - 0.5 : null);
+  if (full && e.snr >= 8 && !(Tm < 7)) {
     const cs = centroidShift(e, A, lc); out.tests.cen = cs;
-    if (cs && cs.sigma > 6 && cs.shift > 0.003 && !match) warn.push(`The star's image shifts ${Math.round(cs.shift * 1000)} millipixels during the dip (${sig(cs.sigma, 2)}σ). The dimming may be on a neighbouring star blended into the same pixels.`);
-    else if (cs && cs.sigma < 3) yes.push(`The star's image doesn't shift during the dip, so the dimming is on this star.`);
+    const off = cs ? cs.shift * (1 / Math.max(depth, 1e-4) - 1) : 0; // how far from the star the dimming source would sit, in pixels
+    if (cs && cs.sigma > 6 && off > 0.5 && !mk) warn.push(`The star's image shifts by ${sig(cs.shift * 100, 2)}% of a pixel during the dip (${sig(cs.sigma, 2)}σ). The dimming may be on a neighbouring star blended into the same pixels.`);
+    else if (cs && cs.sigma < 3) yes.push(`The star's image doesn't shift during the dip: no sign that a neighbouring star is the one dimming.`);
   }
   // 8. gaps and stellar variability
-  if (e.edge < 0.3 && !match) warn.push(`It sits right at the edge of a data gap, where the spacecraft's data often drifts. Treat it with suspicion.`);
+  if (e.edge < 0.3 && !mk) warn.push(`It sits right at the edge of a data gap, where the spacecraft's data often drifts. Treat it with suspicion.`);
   const variable = (A.posTail > 0.45 * depth && depth > 0.002 && A.posTail > 6 * A.s1) || (A.duty > 0.3 && e.snr < 30);
-  if (variable && !match) no.push(`This star brightens about as much as it dims, and dips are everywhere. That's the star itself pulsing or spotted, not something passing in front.`);
-  if (e.dur > 1.2 && !match) warn.push(`It lasts ${sig(e.dur, 2)} days. Only a very distant orbit would take this long to cross, and those transits are rare.`);
+  if (variable && !mk) no.push(`This star brightens about as much as it dims, and dips are everywhere. That's the star itself pulsing or spotted, not something passing in front.`);
+  if (e.dur > 1.2 && !mk) warn.push(`It lasts ${sig(e.dur, 2)} days. Only a very distant orbit would take this long to cross, and those transits are rare.`);
   if (tg.kind === 'fa') {
-    const lab = { eb: 'an eclipsing binary star', puls: 'a pulsating variable star', spots: 'a spotted, rapidly rotating star', odd: 'an irregular variable' }[tg.fa] || 'a variable star';
-    no.push(`Astronomers catalogue ${esc(tg.name)} as ${lab}${tg.star?.otype ? ` (SIMBAD type ${esc(tg.star.otype)})` : ''}.`);
+    const lab = { eb: 'an eclipsing binary star', puls: 'a pulsating variable star', spots: 'a spotted, rapidly rotating star', odd: 'an irregular variable star' }[tg.fa] || 'a variable star';
+    no.push(`Astronomers catalogue ${nm} as ${lab}.`);
+    const np = (tg.planets || []).filter(p => !p.tr);
+    if (np.length) no.push(`Its known planet, ${esc(np[0].n)}, never passes in front of the stars. It was found by ${esc(np[0].method.toLowerCase())}, not from dips like this one.`);
   }
-  // planets that circle two stars: the stars eclipse each other too, and the planet keeps a loose schedule
-  let cbEcl = false, cbNear = null;
-  if (tg.cb && !match && e.snr >= 5) {
-    const pd = Math.max(0, ...A.known.map(k => k.dep || 0));
-    const near = A.known.flatMap(k => k.times.map(x => ({ k, x }))).find(o => Math.abs(o.x.tc - e.tc) < 0.06 * o.k.P);
-    if (fam || !pd || depth > 2.5 * pd || !near) { cbEcl = true; no.push(`${esc(tg.name)} is two stars circling each other, and from Earth they take turns eclipsing${fam ? `: matching dips every ${sig(fam.P, 3)} days` : ''}. The planet orbits both of them, so a dip NASA doesn't predict for the planet is the stars eclipsing.`); }
-    else { cbNear = near; yes.push(`Close to where ${esc(near.k.p.n)} is expected. A planet circling two stars doesn't keep a strict schedule: its transits arrive hours or even days early or late.`); }
+  // planets that circle two stars: the stars eclipse each other on their own clock; the planet keeps a loose schedule
+  let cbEcl = false, cbPl = null;
+  if (tg.cb && !mk && e.snr >= 5) {
+    const Pc = eclipseClock(e, A, tg), cands = A.known.filter(k => k.loose && k.depOK);
+    const pk = cands.sort((a, b) => Math.abs(Math.log(depth / a.dep)) - Math.abs(Math.log(depth / b.dep)))[0], r = pk ? depth / pk.dep : null;
+    const big = cands.length ? Math.max(...cands.map(k => k.dep)) : 0;
+    if (Pc) { cbEcl = true; no.push(`${nm} is two stars circling each other, and from Earth they take turns eclipsing. This dip repeats on their <b>${sig(Pc, 4)}-day eclipse clock</b>, so it's the stars, not the planet.`); }
+    else if (big && depth > 2.5 * big) { cbEcl = true; no.push(`${nm} is two stars that eclipse each other, and this dip is far deeper than any of its planets could make: one star is passing in front of the other.`); }
+    else if (pk && r >= 0.4 && r <= 2.5 && e.snr >= 7) {
+      cbPl = pk;
+      yes.push(`It is off the two stars' ${BIN_P[tg.host?.name || tg.name] ? sig(BIN_P[tg.host?.name || tg.name], 4) + '-day ' : ''}eclipse clock, and about the depth <b>${esc(pk.p.n)}</b> makes (${sig(pk.dep * 100, 2)}%).`);
+      yes.push(`A planet circling two stars doesn't keep a fixed timetable: as the stars swing around each other, its transits shift by hours or days. So there's no exact prediction to check, but this fits.`);
+      if (pk.p.R) { re = out.re = pk.p.R; }
+    }
   }
   if (tg.kind === 'star' && tg.otypeText && /binary|variable|pulsat|eclips/i.test(tg.otypeText)) warn.push(`SIMBAD lists this star as ${esc(tg.otypeText.toLowerCase())}.`);
 
   // verdict
-  let cls, title, color, blurb, why;
+  let cls, title, color, blurb, why, pl = mk?.p || cbPl?.p || null;
   const has = (list, re) => list.some(s => re.test(s));
-  const eb = !cbEcl && (has(no, /eclipsing binary|two different stars|That's a star/) || (tg.kind === 'fa' && tg.fa === 'eb' && e.snr >= 5));
+  const ebOK = !tg.fa || tg.fa === 'eb';
+  const eb = !cbEcl && ebOK && (has(no, /eclipsing binary|two different stars|it takes a star/) || (tg.fa === 'eb' && e.snr >= 5));
   let score = 50 + (e.snr >= 10 ? 15 : e.snr >= 7.1 ? 8 : e.snr >= 5 ? -10 : -32) + yes.length * 5 - no.length * 22 - warn.length * 10;
-  if (match) {
-    cls = 'k'; title = `Transit of ${match.k.p.n}`; color = C.cy; score = clamp(Math.max(score, 88) + 6, 0, 99);
-    blurb = `This is a confirmed planet, ${esc(match.k.p.n)}, passing in front of its star exactly when NASA's catalog says it should.`;
+  if (match && !match.weak) {
+    cls = 'k'; title = `Transit of ${match.k.p.n}`; color = C.cy; score = clamp(score + 25, 62, 97);
+    blurb = `Right on NASA's timetable for the confirmed planet ${esc(match.k.p.n)}, and the right depth: you're watching it cross its star.`;
+  } else if (match) {
+    cls = 'k'; title = `Likely ${match.k.p.n}`; color = C.cy; score = clamp(score + 25, 40, 75);
+    blurb = `A faint dip right where NASA's timetable puts ${esc(match.k.p.n)}, with about the depth it should have. On its own it would be too weak to trust; the prediction makes it convincing.`;
+  } else if (near) {
+    cls = 'k'; title = `Likely ${near.k.p.n}, off schedule`; color = C.cy; score = clamp(score + 10, 50, 88);
+    blurb = `The right depth for ${esc(near.k.p.n)}, arriving a little off NASA's timetable. Neighbouring planets tug it early or late.`;
   } else if (cbEcl) {
     cls = 'x'; why = 'eb'; title = 'Not a planet: the two stars eclipsing'; color = C.red; score = Math.min(score, 8);
-    blurb = `${esc(tg.name)} is a pair of stars. This dip is one star passing in front of the other: the eclipses astronomers had to look past to find the planet.`;
-  } else if (cbNear && e.snr >= 7) {
-    cls = 'u'; title = `Possibly ${cbNear.k.p.n}, off schedule`; color = C.amb; score = clamp(score, 45, 80);
-    blurb = 'Planets that orbit two stars drift from a fixed timetable, so this could be the known planet arriving early or late.';
+    blurb = `${nm} is a pair of stars. This dip is one star passing in front of the other: the eclipses astronomers had to look past to find the planet.`;
+  } else if (cbPl) {
+    cls = 'k'; title = `Likely ${cbPl.p.n}, crossing both stars`; color = C.cy; score = clamp(score + 10, 55, 88);
+    blurb = `Not one of the stars' eclipses, and the right depth for ${esc(cbPl.p.n)}. Planets that orbit two stars don't keep a fixed timetable, so this can't be checked against a prediction, but it fits.`;
   } else if (eb) {
     cls = 'x'; why = 'eb'; title = 'False alarm: eclipsing binary'; color = C.red; score = Math.min(score, 8);
     blurb = 'The evidence points to two stars eclipsing each other, not a planet.';
-  } else if (variable || (tg.kind === 'fa' && ['puls', 'spots', 'odd'].includes(tg.fa))) {
+  } else if (variable || ['puls', 'spots', 'odd'].includes(tg.fa)) {
     cls = 'x'; why = 'var'; color = C.red; score = Math.min(score, 12);
     title = tg.fa === 'odd' ? 'Not a planet: irregular dimming' : 'False alarm: the star itself';
     blurb = tg.fa === 'odd' ? 'These dips never repeat on a schedule and come in odd shapes. No orbiting planet can do that.' : 'The star is changing brightness on its own (pulsations or starspots), so this dip is part of the star’s own rhythm.';
   } else if (e.m === 1 || e.snr < 4.5) {
     cls = 'n'; why = 'noise'; title = e.m === 1 ? 'False alarm: a glitch' : 'Probably just noise'; color = C.mut; score = Math.min(score, 15);
-    blurb = e.m === 1 ? 'A one-measurement drop: typically a cosmic-ray hit or an electronics glitch.' : 'This dip is too weak to stand out from the star’s normal flicker.';
+    blurb = e.m === 1 ? 'A one-measurement drop: usually an instrument or pointing glitch, not something passing in front of the star.' : 'This dip is too weak to stand out from the star’s normal flicker.';
   } else if (e.edge < 0.3 && e.snr < 25) {
     cls = 'x'; why = 'sys'; title = 'Suspicious: data-gap glitch'; color = C.red; score = Math.min(score, 25);
     blurb = 'Right next to a data gap, where spacecraft heating and pointing changes create fake dips.';
@@ -657,7 +759,8 @@ function vet(e, A, tg, lc, full) {
     cls = e.snr >= 6 ? 'u' : 'n'; title = e.snr >= 6 ? 'Possible planet, needs more data' : 'Probably just noise'; color = e.snr >= 6 ? C.amb : C.mut;
     blurb = e.snr >= 6 ? 'Interesting, but not convincing yet: too weak or seen too few times.' : 'This dip is too weak to stand out from the star’s normal flicker.';
   }
-  Object.assign(out, { cls, title, color, blurb, why, yes, no, warn, score: clamp(Math.round(score), 1, 99), match, fam, P });
+  if (cls !== 'k') pl = null;
+  Object.assign(out, { cls, title, color, blurb, why, yes, no, warn, score: clamp(Math.round(score), 1, 99), match, near, fam, P, pl, full: !!full });
   return out;
 }
 
@@ -669,13 +772,19 @@ function flagged() { const thr = threshold(); return S.A ? S.A.ev.filter(e => e.
 const cv = $('#lc');
 const M = { l: 66, r: 12, t: 26, b: 36 };
 function yRange(A, x0, x1) {
+  const key = `${x0},${x1},${S.flat},${S.sel?.tc}`;
+  if (A.yrKey === key) return A.yr;
+  A.yrKey = key; return A.yr = yRange0(A, x0, x1);
+}
+function yRange0(A, x0, x1) {
   const [a, b] = idxRange(A.t, x0, x1); const vals = [];
   const step = Math.max(1, Math.floor((b - a) / 3000));
   for (let i = a; i < b; i += step) vals.push(S.flat ? A.r[i] : A.f[i] - 1);
   if (!vals.length) return [-0.01, 0.01];
   let lo = pct(vals, 0.4), hi = pct(vals, 99.6);
   const p50 = pct(vals, 50), p99 = pct(vals, 99); hi = Math.min(hi, p99 + 2 * (p99 - p50)); // flares go off the top
-  for (const e of A.ev) if (e.snr >= Math.min(7, threshold()) && e.tc > x0 && e.tc < x1) lo = Math.min(lo, -(e.depthFit || e.depth) * 1.12 + (S.flat ? 0 : median(vals)));
+  const base = S.flat ? 0 : p50;
+  for (const e of A.ev) if (e.snr >= 5 && e.tc > x0 && e.tc < x1) lo = Math.min(lo, -(e.depthFit || e.depth) * 1.12 + base);
   if (S.sel && S.sel.tc > x0 && S.sel.tc < x1) lo = Math.min(lo, -(S.sel.depthFit || S.sel.depth) * 1.15);
   const padv = (hi - lo) * 0.12 || 1e-3; return [lo - padv, hi + padv * 0.8];
 }
@@ -689,10 +798,10 @@ function drawLC() {
   // grid + axes
   g.font = '12.5px Inter,system-ui,sans-serif'; g.textBaseline = 'middle';
   const ys = niceStep(y1 - y0, 5);
-  for (let v = Math.ceil(y0 / ys) * ys; v <= y1; v += ys) {
-    const y = Y(v); g.strokeStyle = Math.abs(v) < ys / 2 ? 'rgba(0,229,255,.22)' : 'rgba(0,229,255,.07)'; g.lineWidth = 1;
+  for (let j = Math.ceil(y0 / ys); j * ys <= y1; j++) {
+    const v = j * ys, y = Y(v); g.strokeStyle = j === 0 ? 'rgba(0,229,255,.22)' : 'rgba(0,229,255,.07)'; g.lineWidth = 1;
     g.beginPath(); g.moveTo(M.l, Math.round(y) + 0.5); g.lineTo(w - M.r, Math.round(y) + 0.5); g.stroke();
-    g.fillStyle = C.mut; g.textAlign = 'right'; g.fillText((v > 0 ? '+' : v < 0 ? '−' : '') + sig(Math.abs(v * 100), 3) + '%', M.l - 8, y);
+    g.fillStyle = C.mut; g.textAlign = 'right'; g.fillText(fmtPct(v, 3, ys), M.l - 8, y);
   }
   const tstart = A.t[0], xs = niceStep(x1 - x0, Math.max(3, Math.floor(pw / 95)));
   g.textAlign = 'center'; g.textBaseline = 'top';
@@ -700,19 +809,26 @@ function drawLC() {
     const x = X(tstart + d); g.strokeStyle = 'rgba(0,229,255,.06)'; g.beginPath(); g.moveTo(Math.round(x) + 0.5, M.t); g.lineTo(Math.round(x) + 0.5, h - M.b); g.stroke();
     g.fillStyle = C.mut; g.fillText(sig(d, 4), x, h - M.b + 6);
   }
-  g.fillStyle = C.mut; g.textAlign = 'right'; g.fillText('days', w - M.r, h - M.b + 20);
-  g.save(); g.translate(11, M.t + ph / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('brightness change', 0, 0); g.restore();
+  g.fillStyle = C.mut; g.textAlign = 'right'; g.fillText('days →', w - M.r, h - M.b + 20);
+  g.textAlign = 'left'; g.fillText('↕ brightness, %', 6, h - M.b + 20);
   g.save(); g.beginPath(); g.rect(M.l, M.t - 20, pw * rv, ph + 20); g.clip();
   // flagged dip bands
   const thr = threshold(), fl = A.ev.filter(e => e.snr >= thr || e === S.sel);
   S.bands = [];
   fl.forEach(e => {
     const col = e.v.color, half = Math.max(e.dur / 2, 3 * (x1 - x0) / pw);
-    const xa = X(e.tc - half), xb = X(e.tc + half);
+    const xa = X(e.tc - half), xb = X(e.tc + half), bw = Math.max(3, xb - xa);
     if (xb < M.l - 20 || xa > w) return;
-    const sel = e === S.sel;
-    g.fillStyle = col + (sel ? '40' : '22'); g.fillRect(xa, M.t, Math.max(2, xb - xa), ph);
-    if (sel) { g.strokeStyle = col; g.lineWidth = 1.5; g.shadowColor = col; g.shadowBlur = 12; g.strokeRect(xa, M.t, Math.max(2, xb - xa), ph); g.shadowBlur = 0; }
+    const base = S.flat ? 0 : A.trend[clamp(lb(A.t, e.tc), 0, A.n - 1)] - 1;
+    const sel = e === S.sel, yd = Math.min(h - M.b, Y(base - (e.depthFit || e.depth)) + 6), top = Math.max(M.t, Y(base) - 8);
+    g.fillStyle = col + '0c'; g.fillRect(xa, M.t, bw, ph); // faint column so dips are easy to spot and click
+    g.fillStyle = col + (sel ? '3a' : '26'); g.fillRect(xa, top, bw, Math.max(10, yd - top));
+    if (sel) {
+      const bx = Math.max(6, Math.min(12, bw / 3)), y0b = top - 4, y1b = Math.max(top + 14, yd + 4);
+      g.strokeStyle = col; g.lineWidth = 2; g.shadowColor = col; g.shadowBlur = 8; g.beginPath();
+      g.moveTo(xa - 4 + bx, y0b); g.lineTo(xa - 4, y0b); g.lineTo(xa - 4, y1b); g.lineTo(xa - 4 + bx, y1b);
+      g.moveTo(xb + 4 - bx, y0b); g.lineTo(xb + 4, y0b); g.lineTo(xb + 4, y1b); g.lineTo(xb + 4 - bx, y1b); g.stroke(); g.shadowBlur = 0;
+    }
     S.bands.push({ e, xa, xb });
   });
   // data
@@ -721,26 +837,40 @@ function drawLC() {
     for (let i = lb(R.t, x0); i < R.t.length && R.t[i] <= x1; i++) g.fillRect(X(R.t[i]) - 0.75, Y(R.f[i] - 1) - 0.75, 1.5, 1.5);
   }
   const [a, b] = idxRange(A.t, x0, x1), dense = (b - a) / pw;
-  const ps = dense > 3 ? 1.6 : dense > 1 ? 2.2 : 3;
-  g.fillStyle = 'rgba(0,229,255,.88)';
-  for (let i = a; i < b; i++) { const v = S.flat ? A.r[i] : A.f[i] - 1; g.fillRect(X(A.t[i]) - ps / 2, Y(v) - ps / 2, ps, ps); }
+  const ps = dense > 3 ? 1.4 : dense > 1 ? 2 : 3;
+  const val = i => S.flat ? A.r[i] : A.f[i] - 1;
+  g.fillStyle = dense > 1.5 ? 'rgba(0,229,255,.38)' : 'rgba(0,229,255,.9)';
+  for (let i = a; i < b; i++) g.fillRect(X(A.t[i]) - ps / 2, Y(val(i)) - ps / 2, ps, ps);
+  if (dense > 1.5) { // a running average, two pixels wide, drawn as a glowing line
+    const bin = Math.max(2 * (x1 - x0) / pw, 2.5 * A.cad), gap = Math.max(4 * A.cad, 0.1);
+    g.strokeStyle = 'rgba(160,250,255,.95)'; g.lineWidth = 1.5; g.shadowColor = C.cy; g.shadowBlur = 6; g.beginPath();
+    let s = 0, n = 0, t0 = A.t[a], tp = -1e9, first = true;
+    for (let i = a; i <= b; i++) {
+      if (i === b || A.t[i] - t0 >= bin || (n && A.t[i] - A.t[i - 1] > gap)) {
+        if (n >= 2) { const x = X(t0 + bin / 2), y = Y(s / n); if (first || t0 - tp > gap + bin) g.moveTo(x, y); else g.lineTo(x, y); first = false; tp = t0; }
+        if (i === b) break; s = 0; n = 0; t0 = A.t[i];
+      }
+      s += val(i); n++;
+    }
+    g.stroke(); g.shadowBlur = 0;
+  }
   if (!S.flat) {
     g.strokeStyle = 'rgba(255,181,71,.85)'; g.lineWidth = 1.5; g.beginPath();
     for (let i = a; i < b; i++) { const x = X(A.t[i]), y = Y(A.trend[i] - 1); if (i === a || A.t[i] - A.t[i - 1] > 0.5) g.moveTo(x, y); else g.lineTo(x, y); }
     g.stroke();
   }
   // markers for flagged dips
-  let num = 0;
+  let num = 0, lastX = -1e9;
   g.font = '600 11.5px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const e of fl) {
     num++; const x = X(e.tc); if (x < M.l - 10 || x > w) continue; e.num = num;
-    const yy = M.t - 10;
-    g.fillStyle = e.v.color; g.beginPath(); g.arc(x, yy, 8, 0, 6.2832); g.fill();
-    g.fillStyle = '#02101c'; g.fillText(num > 99 ? '•' : num, x, yy + 0.5);
+    const yy = M.t - 10, crowded = x - lastX < 18 && e !== S.sel;
+    g.fillStyle = e.v.color; g.beginPath(); g.arc(x, yy, crowded ? 3 : 8, 0, 6.2832); g.fill();
+    if (!crowded) { g.fillStyle = '#02101c'; g.fillText(num > 99 ? '•' : num, x, yy + 0.5); lastX = x; }
   }
   g.restore();
   // predicted transits from NASA's ephemerides
-  g.font = '600 11px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+  g.font = '600 12px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
   for (const k of A.known) {
     const dim = S.hiPlanet && S.hiPlanet !== k.p;
     for (const x of k.times) {
@@ -805,7 +935,7 @@ function drawSig() {
   const grd = g.createLinearGradient(0, SG.t, 0, base); grd.addColorStop(0, 'rgba(0,229,255,.42)'); grd.addColorStop(1, 'rgba(0,229,255,.03)');
   g.fillStyle = grd; g.fill(area); g.strokeStyle = 'rgba(0,229,255,.6)'; g.lineWidth = 1; g.stroke(top);
   g.save(); g.beginPath(); g.rect(M.l, 0, pw, yt); g.clip(); // whatever pokes above the line gets flagged
-  g.fillStyle = 'rgba(205,252,255,.95)'; g.shadowColor = C.cy; g.shadowBlur = 12; g.fill(area); g.restore();
+  g.fillStyle = 'rgba(205,252,255,.7)'; g.shadowColor = C.cy; g.shadowBlur = 4; g.fill(area); g.restore();
   for (const e of A.ev) {
     if (!(e.snr >= thr || e === S.sel) || e.tc < x0 || e.tc > x1) continue;
     const x = X(e.tc), y = Math.max(SG.t, Y(e.snr));
@@ -816,21 +946,18 @@ function drawSig() {
   g.strokeStyle = C.cy; g.lineWidth = 1.6; g.setLineDash([7, 5]); g.shadowColor = C.cy; g.shadowBlur = 10;
   g.beginPath(); g.moveTo(M.l, Math.round(yt) + 0.5); g.lineTo(w - M.r, Math.round(yt) + 0.5); g.stroke(); g.setLineDash([]); g.shadowBlur = 0;
   if (rv < 1) scanLine(g, M.l + pw * rv, 0, h);
-  const cap = pw > 560 ? 'Dip strength: drag the line to set your threshold' : 'Dip strength: drag the line';
-  g.font = '12px Inter,system-ui,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top';
-  const tw = g.measureText(cap).width; g.fillStyle = 'rgba(2,10,22,.75)'; g.fillRect(w - M.r - tw - 12, 3, tw + 10, 18);
-  g.fillStyle = C.dim; g.fillText(cap, w - M.r - 7, 6);
   hd.hidden = false; hd.style.top = yt + 'px'; $('#sighv').textContent = sig(thr, 2) + 'σ';
+  hd.title = 'Drag to set your detection threshold';
 }
 {
-  const hd = $('#sigh'); let drag = false, pend = 0, raf = 0;
-  const toSens = cy => { const r = sigC.getBoundingClientRect(), thr = clamp(sigScale(r.height, S.A).V(cy - r.top), 3, 15); return 100 * Math.log(thr / 15) / Math.log(3 / 15); };
+  const hd = $('#sigh'); let drag = false, pend = 0, raf = 0, rect = null;
+  const toSens = cy => { const r = rect || sigC.getBoundingClientRect(), thr = clamp(sigScale(r.height, S.A).V(cy - r.top), 3, 15); return 100 * Math.log(thr / 15) / Math.log(3 / 15); };
   const apply = v => { pend = v; if (!raf) raf = requestAnimationFrame(() => { raf = 0; setSens(pend); }); };
-  hd.addEventListener('pointerdown', ev => { if (!S.A) return; drag = true; hd.classList.add('drag'); try { hd.setPointerCapture(ev.pointerId); } catch { } ev.preventDefault(); });
+  hd.addEventListener('pointerdown', ev => { if (!S.A) return; S.tween = 0; drag = true; rect = sigC.getBoundingClientRect(); hd.classList.add('drag'); try { hd.setPointerCapture(ev.pointerId); } catch { } ev.preventDefault(); });
   hd.addEventListener('pointermove', ev => { if (drag && S.A) apply(toSens(ev.clientY)); });
-  const end = () => { drag = false; hd.classList.remove('drag'); };
+  const end = () => { if (!drag) return; drag = false; rect = null; hd.classList.remove('drag'); setTimeout(sensDone, 20); };
   hd.addEventListener('pointerup', end); hd.addEventListener('pointercancel', end);
-  sigC.addEventListener('click', ev => { if (S.A) setSens(toSens(ev.clientY)); });
+  sigC.addEventListener('click', ev => { if (S.A) { S.tween = 0; setSens(toSens(ev.clientY)); sensDone(); } });
 }
 function setView(x0, x1) {
   const A = S.A; if (!A) return;
@@ -903,6 +1030,7 @@ function renderTally() {
   const thr = threshold(), A = S.A, box = $('#tally');
   sensEl.style.setProperty('--pct', S.sens + '%');
   $('#sensval').innerHTML = `${sig(thr, 2)}<small>σ</small>`;
+  sensEl.setAttribute('aria-valuetext', `${sig(thr, 2)} sigma`);
   if (!A) { box.innerHTML = '<p class="hint tempty">The readouts fill in once a light curve loads.</p>'; box.dataset.built = ''; return; }
   if (!box.dataset.built) {
     box.innerHTML = `<div class="tiles">${TILES.map(([k, l, c, col]) => `<div class="tile ${c}" data-t="${k}"><b data-n="0">0</b><span><i class="dot" style="--c:${col}"></i><em style="font-style:normal">${l}</em></span></div>`).join('')}</div>` +
@@ -913,13 +1041,13 @@ function renderTally() {
   const pred = A.known.reduce((s, q) => s + q.times.filter(z => z.cov).length, 0);
   const caught = new Set(fl.filter(e => e.v.match).map(e => e.v.match.k.p.n + e.v.match.x.tc.toFixed(3))).size;
   const tile = t => box.querySelector(`[data-t=${t}]`);
-  countTo(tile('fl').querySelector('b'), fl.length); countTo(tile('k').querySelector('b'), k); countTo(tile('u').querySelector('b'), u); countTo(tile('x').querySelector('b'), x);
+  countTo(tile('fl').querySelector('b'), fl.length); const kb = tile('k').querySelector('b'); if (A.known.length) countTo(kb, k); else { cancelAnimationFrame(kb._raf); kb.dataset.n = 0; kb.textContent = '–'; } countTo(tile('u').querySelector('b'), u); countTo(tile('x').querySelector('b'), x);
   const lab = (t, one, many, n) => { tile(t).querySelector('em').textContent = n === 1 ? one : many; };
   lab('fl', 'dip flagged', 'dips flagged', fl.length); lab('k', 'planet transit', 'planet transits', k); lab('u', 'unexplained', 'unexplained', u); lab('x', 'false alarm', 'false alarms', x);
   tile('fl').title = 'Dips deeper than your threshold'; tile('k').title = 'Dips that line up with a NASA-predicted transit of a known planet';
   tile('u').title = 'Dips with no known cause: candidates worth a closer look'; tile('x').title = 'Dips that fail the vetting checks: eclipsing stars, star variability, or noise';
   tile('k').classList.toggle('off', !A.known.length);
-  if (!A.known.length) tile('k').querySelector('em').textContent = 'no known planets';
+  if (!A.known.length) tile('k').querySelector('em').textContent = S.target?.planets?.length ? 'no transiting planets' : 'no known planets';
   const cb = box.querySelector('.caught'); cb.hidden = !pred;
   if (pred) { cb.querySelector('b').textContent = `${caught} of ${pred}`; cb.querySelector('.bar i').style.width = (100 * caught / pred).toFixed(1) + '%'; }
   box.querySelector('.tnote').innerHTML = shallowNote(caught, pred);
@@ -933,7 +1061,7 @@ function shallowNote(caught, pred) {
   const best = vis.reduce((a, b) => stackSNR(b, A) > stackSNR(a, A) ? b : a), x = expSNR(best, A), thr = threshold();
   if (x >= thr) return '';
   const nb = best.times.filter(z => z.cov).length, st = x * Math.sqrt(nb);
-  const drift = best.shift ? ` Its transits also come ${shiftTxt(best)} than NASA's timetable predicts (small period errors add up over the years), so ExoHunter re-centred them.` : '';
+  const drift = best.shift ? ` Its transits also come ${shiftTxt(best)} than NASA's timetable predicts (a tiny mismatch in the published timetable adds up over hundreds of orbits), so ExoHunter re-centred them.` : '';
   return `${caught ? 'The others are' : 'They are'} lost in the noise one at a time: each transit of ${esc(best.p.n)} stands only about ${sig(Math.max(x, 0.1), 2)}σ out in this data, ${x > 0.75 * thr ? 'just under' : 'well below'} your ${sig(thr, 2)}σ threshold. ${nb > 1 ? (st >= 6 ? `Stack ${nb === 2 ? 'both' : `all ${nb}`} in the fold panel below to add them up.` : `Even ${nb === 2 ? 'both' : `all ${nb}`} stacked add up to only about ${sig(st, 2)}σ: this telescope can barely see them.`) : 'Stacking many orbits is how planets this small are found.'}${drift}`;
 }
 function renderDipChips() {
@@ -942,38 +1070,76 @@ function renderDipChips() {
   if (!fl.length) {
     const tg = S.target, nm = esc(tg.name);
     const why = tg.kind === 'fa' ? ({ puls: `${nm}'s ups and downs are the star itself pulsing: smooth swells, not dips. Switch to <b>Raw</b> to see its rhythm, or drag the threshold line down to see what a careless dip-finder would flag.`, odd: `${nm} wasn't fading during this stretch. Pick another observation above.`, spots: `${nm}'s wiggles are starspots rotating into view, not dips.` }[tg.fa] || '')
-      : S.A.known.some(k => k.times.some(z => z.cov)) ? '' : tg.kind === 'host' ? `No transit of ${nm}'s planet${(tg.planets || []).length > 1 ? 's' : ''} was due during this observation.` : `Nothing is passing in front of ${nm} that we can see: a star without dips is the usual answer.`;
-    box.innerHTML = `<span class="hint" style="padding:8px 2px">No dips pass ${sig(threshold(), 2)}σ. ${why || 'Drag the threshold line in the dip-strength strip down to flag fainter dips.'}</span>`; return;
+      : S.A.known.some(k => k.times.some(z => z.cov) || k.loose) ? '' : tg.kind === 'host' && !tg.transits ? `${esc(tg.planets[0].n)}${tg.planets.length > 1 ? ' and its siblings never pass' : ' never passes'} in front of the star from our viewpoint: ${tg.planets.length > 1 ? 'they were' : 'it was'} found by ${esc(tg.planets[0].method.toLowerCase())}. A flat line is exactly what we expect.` : tg.kind === 'host' ? `No transit of ${nm}'s planet${(tg.planets || []).length > 1 ? 's' : ''} was due during this observation.` : `Nothing is passing in front of ${nm} that we can see: a star without dips is the usual answer.`;
+    const canLower = threshold() > 3.05 && S.A.ev.some(e => e.snr >= 3);
+    box.innerHTML = `<span class="hint" style="padding:8px 2px">No dips pass ${sig(threshold(), 2)}σ. ${why || (canLower ? 'Drag the threshold line in the dip-strength strip down to flag fainter dips.' : '')}</span>`; return;
   }
-  box.innerHTML = fl.slice(0, 150).map((e, i) => `<button type="button" class="dip v-${e.v.cls}" data-i="${S.A.ev.indexOf(e)}" aria-pressed="${e === S.sel}"><b><i class="dot" style="--c:${e.v.color}"></i>Dip ${i + 1}</b><span>${sig(e.depth * 100, 2)}% · ${sig(e.dur * 24, 2)} h · ${sig(e.snr, 2)}σ${e.v.cls === 'k' ? ' · ' + esc(e.v.match.k.p.letter) : ''}</span></button>`).join('') + (fl.length > 150 ? `<span class="hint" style="padding:8px">+${fl.length - 150} more</span>` : '');
+  const on = fl.includes(S.sel) ? S.sel : fl[0];
+  box.innerHTML = fl.slice(0, 150).map((e, i) => `<button type="button" class="dip v-${e.v.cls}" data-i="${S.A.ev.indexOf(e)}" aria-pressed="${e === S.sel}" tabindex="${e === on ? 0 : -1}" aria-label="Dip ${i + 1}: ${esc(e.v.title)}, ${sig(e.depth * 100, 2)} percent deep, ${sig(e.snr, 2)} sigma"><b><i class="dot" style="--c:${e.v.color}"></i>Dip ${i + 1}</b><span>${sig(e.depth * 100, 2)}% · ${sig(e.dur * 24, 2)} h · ${sig(e.snr, 2)}σ${e.v.pl ? ' · ' + esc(e.v.pl.letter) : ''}</span></button>`).join('') + (fl.length > 150 ? `<span class="hint" style="padding:8px">+${fl.length - 150} more</span>` : '');
 }
 $('#dips').addEventListener('click', ev => { const b = ev.target.closest('.dip'); if (b) selectDip(S.A.ev[+b.dataset.i], true); });
+$('#dips').addEventListener('keydown', ev => {
+  if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(ev.key) || !ev.target.closest('.dip')) return;
+  const bs = [...$('#dips').querySelectorAll('.dip')], i = bs.indexOf(ev.target.closest('.dip'));
+  const j = ev.key === 'Home' ? 0 : ev.key === 'End' ? bs.length - 1 : clamp(i + (ev.key === 'ArrowRight' ? 1 : -1), 0, bs.length - 1);
+  ev.preventDefault(); ev.stopPropagation(); selectDip(S.A.ev[+bs[j].dataset.i]); $('#dips').querySelector('.dip[aria-pressed=true]')?.focus();
+});
 function renderLegend() {
   const A = S.A; if (!A) { $('#legend').innerHTML = ''; return; }
   $('#legend').innerHTML = `<span><i class="dot" style="--c:${C.cy}"></i>transit of a known planet</span><span><i class="dot" style="--c:${C.amb}"></i>unexplained dip</span><span><i class="dot" style="--c:${C.red}"></i>false alarm</span>` +
-    A.known.map(k => `<span><svg width="12" height="10" aria-hidden="true"><path d="M6 0 0 10h12z" fill="${k.col}"/></svg>${esc(k.p.letter)}: NASA-predicted transit</span>`).join('') +
-    (S.flat ? '' : `<span><svg width="18" height="4" aria-hidden="true"><path d="M0 2h18" stroke="${C.amb}" stroke-width="2"/></svg>slow trend removed by flattening</span>`);
+    A.known.filter(k => !k.loose).map(k => `<span><svg width="12" height="10" aria-hidden="true"><path d="M6 0 0 10h12z" fill="${k.col}"/></svg>${esc(k.p.letter)}: NASA-predicted transit</span>`).join('') +
+    (S.flat ? '' : `<span><svg width="18" height="4" aria-hidden="true"><path d="M0 2h18" stroke="${C.amb}" stroke-width="2"/></svg>slow trend removed by flattening</span>`) +
+    `<span><svg width="22" height="4" aria-hidden="true"><path d="M0 2h22" stroke="${C.cy}" stroke-width="2" stroke-dasharray="5 3"/></svg>your threshold: drag it ↕</span>`;
 }
 function refreshAll() { renderTally(); renderDipChips(); renderLegend(); drawLC(); if (!S.sel) setInsp(false); }
+let annT;
+function announce(msg) { clearTimeout(annT); annT = setTimeout(() => { $('#announce').textContent = msg; }, 400); }
+const sensOf = thr => 100 * Math.log(thr / 15) / Math.log(3 / 15);
 // the verdict card in the rail and the evidence panel open and close together
 function setInsp(on) {
-  $('#insp').hidden = !on; $('#vpanel').classList.toggle('empty', !on); if (!on) $('#inh').textContent = 'Verdict';
-  if (!on) $('#vemptytxt').innerHTML = !S.A ? (S.noLC ? 'No light curve to analyse for this star.' : 'Waiting for a light curve…')
-    : flagged().length ? 'Click a flagged dip in the chart, or one of the dip buttons under it, to get a verdict.'
-    : `No dips reach your ${sig(threshold(), 2)}σ threshold. Drag the line in the dip-strength strip down, or slide the threshold toward <b>Sensitive</b>.`;
+  $('#insp').hidden = !on; $('#vpanel').classList.toggle('empty', !on);
+  if (on) return;
+  $('#inh').textContent = 'Verdict'; $('#mini').hidden = true;
+  const box = $('#vemptytxt'), A = S.A;
+  if (!A) { box.innerHTML = S.noLC ? 'No light curve to analyse for this star.' : 'Waiting for a light curve…'; return; }
+  if (flagged().length) { box.innerHTML = 'Click a flagged dip in the chart, or one of the dip buttons under it, to get a verdict.'; return; }
+  const thr = threshold(), to = thr > 4.05 && A.ev.some(e => e.snr >= 4) ? 4 : thr > 3.05 && A.ev.some(e => e.snr >= 3) ? 3 : null;
+  const st = A.known.filter(k => !k.loose && k.times.filter(z => z.cov).length >= 2).sort((a, b) => stackSNR(b, A) - stackSNR(a, A))[0];
+  const nst = st ? st.times.filter(z => z.cov).length : 0;
+  const puls = S.target?.fa === 'puls' ? ` The big swings ${S.flat ? 'you can see in the Raw view ' : ''}are the star itself swelling and shrinking: a pulsating star, not anything passing in front. The planet hunt smooths them away, and nothing is left that looks like a dip.` : '';
+  box.innerHTML = `<span>No dips reach your ${sig(thr, 2)}σ threshold.${puls || (to ? '' : ' Nothing stands out from this star’s normal flicker.')}</span>` +
+    (to ? `<button class="btn pri" type="button" id="lowerbtn">Lower it to ${to}σ and look again</button>` : '') +
+    (st ? `<button class="btn" type="button" id="stackbtn">Stack all ${nst} transits of ${esc(st.p.letter || st.p.n)} ↓</button>` : '');
+  if (to) $('#lowerbtn').onclick = () => tweenSens(sensOf(to));
+  if (st) $('#stackbtn').onclick = () => { S.fold = { id: st.p.n, P: st.P, T0: st.T0, D: st.D ? st.D / 24 : null, col: st.col, whole: false }; renderFold(); $('#foldp').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); };
+}
+function tweenSens(to, ms = 1100) { // slide the threshold line so people see the dips light up
+  const from = S.sens, t0 = performance.now(), id = S.tween = (S.tween || 0) + 1;
+  if (reduceMotion) { setSens(to); sensDone(); return; }
+  const step = t => { if (S.tween !== id) return; const k = Math.min(1, (t - t0) / ms), q = k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2; setSens(from + (to - from) * q); if (k < 1) requestAnimationFrame(step); else sensDone(); };
+  requestAnimationFrame(step);
 }
 const sensEl = $('#sens');
-sensEl.addEventListener('input', () => {
-  S.sens = +sensEl.value; try { localStorage.setItem('exo.sens', S.sens); } catch { }
-  if (S.A) for (const e of S.A.ev) if (e.snr >= 4) e.v = vet(e, S.A, S.target, S.lc, e.v && e.snr >= 5);
-  refreshAll(); if (S.sel) renderInspector();
+sensEl.addEventListener('input', () => { // cheap updates only, so dragging stays smooth on phones
+  S.sens = +sensEl.value; if (!S.A) { renderTally(); return; }
+  renderTally(); renderDipChips(); drawLC();
+  if (S.sel) inspHead(); else setInsp(false);
 });
+sensEl.addEventListener('change', () => sensDone());
+function sensDone() { // the slow parts, once the threshold settles
+  try { localStorage.setItem('exo.sens', S.sens); } catch { }
+  if (!S.A) return;
+  if (S.sel) renderInspector(); else autoSelect();
+  const fl = flagged(), k = fl.filter(e => e.v.cls === 'k').length, x = fl.filter(e => e.v.cls === 'x' || e.v.cls === 'n').length;
+  announce(`Threshold ${sig(threshold(), 2)} sigma: ${fl.length} dip${fl.length === 1 ? '' : 's'} flagged, ${k} planet transit${k === 1 ? '' : 's'}, ${x} false alarm${x === 1 ? '' : 's'}.`);
+}
 function setSens(v) { // used by the draggable threshold line
   v = clamp(Math.round(v), 0, 100); if (v === S.sens) return;
   sensEl.value = v; sensEl.dispatchEvent(new Event('input'));
 }
-$('#vflat').onclick = () => { S.flat = true; $('#vflat').setAttribute('aria-pressed', 'true'); $('#vraw').setAttribute('aria-pressed', 'false'); refreshAll(); };
-$('#vraw').onclick = () => { S.flat = false; $('#vflat').setAttribute('aria-pressed', 'false'); $('#vraw').setAttribute('aria-pressed', 'true'); refreshAll(); };
+function setFlat(on) { S.flat = on; $('#vflat').setAttribute('aria-pressed', String(on)); $('#vraw').setAttribute('aria-pressed', String(!on)); }
+$('#vflat').onclick = () => { S.autoRaw = false; setFlat(true); refreshAll(); };
+$('#vraw').onclick = () => { S.autoRaw = false; setFlat(false); refreshAll(); };
 
 function overlay(html) { const o = $('#lcov'); if (html == null) { o.hidden = true; o.innerHTML = ''; } else { o.hidden = false; o.innerHTML = html; } }
 function srcLine() {
@@ -981,17 +1147,24 @@ function srcLine() {
   const a = jdDate(lc.t[0] + lc.toff), b = jdDate(lc.t[lc.t.length - 1] + lc.toff);
   const cadTxt = lc.rawCad < 0.0005 ? '20-second' : lc.rawCad < 0.005 ? '2-minute' : '30-minute';
   const badge = lc.live ? `<span class="badge live"><i class="dot"></i>LIVE from NASA MAST</span>` : `<span class="badge cache" title="A saved copy of the official NASA file">Saved NASA copy</span>`;
-  $('#srcline').innerHTML = `${badge}<span>${esc(lc.mission)} ${esc(lc.seg)} · ${a} – ${b} · ${fmt(lc.nRaw)} ${cadTxt} measurements${lc.live && lc.bytes ? ` · ${MB(lc.bytes)} FITS` : ''}</span>`;
+  const binned = !lc.live && lc.cad > lc.rawCad * 1.5;
+  $('#srcline').innerHTML = `${badge}<span>${esc(lc.mission)} ${esc(lc.seg)} · ${a} – ${b} · ${binned ? `${fmt(lc.t.length)} points (official ${cadTxt} data, averaged in ${Math.round(lc.cad * 1440)}-minute bins)` : `${fmt(lc.nRaw)} ${cadTxt} measurements`}${lc.live && lc.bytes ? ` · ${MB(lc.bytes)} FITS` : ''}</span>`;
 }
+function bootDone() { const b = $('#boot'); if (!b || b.classList.contains('done')) return; b.classList.add('done'); setTimeout(() => b.remove(), 700); }
 function setLC(lc, keep) {
   const prevSel = keep && S.sel ? S.sel.tc : null, prevView = keep ? S.view : null;
-  S.lc = lc; S.A = analyze(lc, S.target); S.sel = null; S.bls = null; S.fold = null;
-  srcLine(); overlay(null); if (!keep) scanIn();
+  S.lc = lc; S.A = analyze(lc, S.target); S.sel = null;
+  if (!keep) { S.bls = null; S.fold = null; } // a quiet upgrade to the live file keeps your period search
+  if (!keep) { const puls = S.target?.fa === 'puls'; if (puls || S.autoRaw) { setFlat(!puls); S.autoRaw = puls; } }
+  srcLine(); overlay(null); if (!keep) scanIn(); bootDone();
   if (prevView && prevView.x1 > lc.t[0] && prevView.x0 < lc.t[lc.t.length - 1]) setView(prevView.x0, prevView.x1); else resetView();
-  refreshAll(); renderFold(); $('#foldp').hidden = false;
-  if (prevSel != null) { const e = S.A.ev.filter(e => Math.abs(e.tc - prevSel) < Math.max(e.dur, 0.05)).sort((a, b) => b.snr - a.snr)[0]; if (e) selectDip(e); }
+  $('#foldp').hidden = false; refreshAll(); renderFold();
+  if (prevSel != null) { const e = S.A.ev.filter(e => Math.abs(e.tc - prevSel) < Math.max(e.dur, 0.05)).sort((a, b) => b.snr - a.snr)[0]; if (e) selectDip(e, false, true); else autoSelect(); }
   else autoSelect();
   updateSrcSelect();
+  const pend = S.pend;
+  if (!keep && pend) { S.pend = null; if ((S.target.planets || []).includes(pend)) focusPlanet(pend, true); }
+  if (!keep) { const fl = flagged(); announce(`${S.target.name}: light curve loaded, ${fl.length} dip${fl.length === 1 ? '' : 's'} flagged.`); }
 }
 function autoSelect() { // open the strongest flagged dip so the inspector is never empty
   const fl = flagged(); if (!fl.length) { setInsp(false); return; }
@@ -1006,7 +1179,8 @@ function updateSrcSelect() {
   let opts = list.map((s, i) => {
     const nt = S.target.planets ? S.target.planets.reduce((n, p) => n + nTransits(p, s.a + s.toff, s.b + s.toff), 0) : 0;
     const when = s.a != null ? ' · ' + jdDate(s.a + s.toff, { month: 'short', year: 'numeric' }) : '';
-    return `<option value="${i}"${s.url === cur ? ' selected' : ''}>${esc(s.mission)} ${esc(s.seg)}${when}${nt ? ` · ${nt} predicted transit${nt > 1 ? 's' : ''}` : ''}</option>`;
+    const cov = s.url === cur && S.A ? S.A.known.reduce((n, k) => n + k.times.filter(z => z.cov).length, 0) : null;
+    return `<option value="${i}"${s.url === cur ? ' selected' : ''}>${esc(s.mission)} ${esc(s.seg)}${when}${nt ? ` · ${nt} predicted transit${nt > 1 ? 's' : ''}${cov != null && cov < nt ? ` (${cov} in the data)` : ''}` : ''}</option>`;
   });
   if (S.lc && !list.some(s => s.url === cur)) opts.unshift(`<option value="saved" selected>${esc(S.lc.mission)} ${esc(S.lc.seg)} (saved copy)</option>`);
   sel.innerHTML = opts.join('') || '<option>No light curves</option>';
@@ -1033,6 +1207,7 @@ async function streamSource(src, id, quiet) {
     const lc = lcFromFits(u8, src);
     setLC(lc, quiet);
     if (!quiet) toast(`Downloaded ${MB(u8.length)} from NASA MAST: ${fmt(lc.nRaw)} measurements of ${S.target.name}.`);
+    else { $('#srcline .badge.live')?.classList.add('flash'); toast(`Now showing the live file from NASA MAST: ${MB(u8.length)}, ${fmt(lc.nRaw)} measurements.`, 3200); }
     return true;
   } catch (e) {
     if (id !== S.loadId) return false;
@@ -1046,40 +1221,55 @@ async function streamSource(src, id, quiet) {
 
 // ------------------------------------------------------------------ dip inspector
 function selectDip(e, scroll, silent) {
-  S.sel = e; if (!e.v || (!e.v.fam && e.snr >= 5)) e.v = vet(e, S.A, S.target, S.lc, true);
+  S.sel = e; if (!e.v || !e.v.full) e.v = vet(e, S.A, S.target, S.lc, true);
   if (S.view && (e.tc < S.view.x0 || e.tc > S.view.x1)) { const w = S.view.x1 - S.view.x0; setView(e.tc - w / 2, e.tc + w / 2); }
-  refreshAll(); renderInspector(); setInsp(true);
-  const vp = $('#vpanel'), r = vp.getBoundingClientRect();
-  if (scroll && !silent && (r.top < 70 || r.bottom > innerHeight)) vp.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
+  setInsp(true); refreshAll(); renderInspector(); // open the panel first so its charts draw at full size
+  const vp = $('#vpanel'), r = vp.getBoundingClientRect(), mini = $('#mini');
+  const miniOn = !mini.hidden && getComputedStyle(mini).display !== 'none';
+  if (scroll && !silent && !miniOn && (r.top < 70 || r.bottom > innerHeight)) vp.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
   const chip = document.querySelector('.dip[aria-pressed=true]'), box = $('#dips');
   if (chip) { const l = chip.offsetLeft - box.offsetLeft; if (l < box.scrollLeft || l + chip.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: l - 12, behavior: reduceMotion ? 'auto' : 'smooth' }); }
+  if (!silent) announce(`${$('#inh').textContent}: ${e.v.title}. Planet-likeness ${e.v.score} out of 100.`);
 }
 function stepDip(d) {
   const fl = flagged(); if (!fl.length) return;
   const i = fl.indexOf(S.sel); selectDip(fl[(i + d + fl.length) % fl.length]);
 }
 $('#prevdip').onclick = () => stepDip(-1); $('#nextdip').onclick = () => stepDip(1);
+$('#iprev').onclick = () => stepDip(-1); $('#inext').onclick = () => stepDip(1);
+$('#mini').onclick = () => $('#vpanel').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
 document.addEventListener('keydown', ev => {
   if (ev.target.closest('input,select,textarea') || !S.sel) return;
   if (ev.key === 'ArrowRight' && ev.altKey === false && document.activeElement?.closest('#insp,#lcp')) { stepDip(1); ev.preventDefault(); }
   if (ev.key === 'ArrowLeft' && document.activeElement?.closest('#insp,#lcp')) { stepDip(-1); ev.preventDefault(); }
 });
+function inspHead() { // the parts of the verdict that depend on the threshold
+  const e = S.sel; if (!e) return;
+  const fl = flagged(), n = fl.indexOf(e), lab = n >= 0 ? `Dip ${n + 1} of ${fl.length}` : 'Unflagged dip';
+  $('#inh').textContent = lab; $('#ipos').textContent = lab;
+  const vl = $('#verdict .vl'); if (vl) vl.textContent = n < 0 ? `Below your ${sig(threshold(), 2)}σ threshold, but here's the analysis` : 'Verdict';
+  const mini = $('#mini'); mini.hidden = false; mini.style.setProperty('--vc', e.v.color);
+  mini.querySelector('.mt').textContent = `${lab} · ${e.v.title}`; mini.querySelector('.ms').textContent = `${e.v.score}/100`;
+}
 function renderInspector() {
   const e = S.sel, v = e?.v; if (!e) return;
-  const fl = flagged(), n = fl.indexOf(e);
-  $('#inh').textContent = n >= 0 ? `Dip ${n + 1} of ${fl.length}` : 'Unflagged dip';
   $('#insub').textContent = `Day ${sig(e.tc - S.A.t[0], 3)} · ${jdDate(e.tc + S.lc.toff, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} UTC`;
   const vr = $('#verdict'), same = vr._e === e, from = same ? vr._s : 0; vr._e = e; vr._s = v.score;
   vr.style.setProperty('--vc', v.color);
-  vr.innerHTML = `<div class="vtop"><div class="gauge" role="img" aria-label="Planet-likeness ${v.score} percent"><svg viewBox="0 0 86 86" aria-hidden="true"><circle class="gt" cx="43" cy="43" r="37"/><circle class="gv" cx="43" cy="43" r="37" pathLength="100" style="stroke-dashoffset:${100 - from}"/></svg><b class="num">${v.score}<small>%</small></b></div>` +
-    `<div><div class="vl">${n < 0 ? `Below your ${sig(threshold(), 2)}σ threshold, but here's the analysis` : 'Verdict'}</div><div class="vt">${esc(v.title)}</div><div class="gl">planet-likeness score</div></div></div><p>${v.blurb}</p>`;
+  vr.innerHTML = `<div class="vtop"><div class="gauge" role="img" aria-label="Planet-likeness ${v.score} out of 100"><svg viewBox="0 0 86 86" aria-hidden="true"><circle class="gt" cx="43" cy="43" r="37"/><circle class="gv" cx="43" cy="43" r="37" pathLength="100" style="stroke-dashoffset:${100 - from}"/></svg><b class="num">${v.score}<small>/100</small></b></div>` +
+    `<div><div class="vl">Verdict</div><div class="vt">${esc(v.title)}</div><div class="gl">planet-likeness score</div></div></div><p>${v.blurb}</p>`;
+  inspHead();
   if (!same) { vr.classList.remove('rise'); void vr.offsetWidth; vr.classList.add('rise'); }
   const gv = vr.querySelector('.gv'); gv.getBoundingClientRect(); requestAnimationFrame(() => { gv.style.strokeDashoffset = 100 - v.score; });
-  const size = v.re < 25 ? sizeText(v.re) : `${sig(v.re / 109.08, 2)} × Sun`;
-  $('#dfacts').innerHTML = `<div><dt>Depth</dt><dd>${sig(v.depth * 100, 2)}%</dd></div><div><dt>Lasts</dt><dd>${sig(v.durH, 2)} h</dd></div><div><dt>Strength</dt><dd>${sig(e.snr, 3)}σ</dd></div>`;
+  const tg = S.target, size = v.re < 26 ? sizeText(v.re) : `${sig(v.re / 109.08, 2)} × Sun`, pc = sig(v.depth * 100, 2);
+  $('#dfacts').innerHTML = `<div><dt>Depth</dt><dd>${pc}%</dd></div><div><dt>Lasts</dt><dd>${sig(v.durH, 2)} h</dd></div><div><dt>Strength</dt><dd>${sig(e.snr, 3)}σ</dd></div>`;
   const li = (arr, cls) => arr.map(s => `<li${cls ? ` class="${cls}"` : ''}>${s}</li>`).join('');
   $('#why').innerHTML = `<div class="yes"><h4>Why it might be a planet</h4><ul>${li(v.yes) || '<li class="none">Nothing convincing.</li>'}</ul></div><div class="no"><h4>Why it might be a false alarm</h4><ul>${li(v.no) + li(v.warn, 'w') || '<li class="none">No red flags found.</li>'}</ul></div>`;
-  $('#anicap').textContent = v.cls === 'x' && v.why === 'eb' ? `To scale: a companion star ${sig(Math.sqrt(v.depth), 2)}× as wide as the main star would block this much light.` : v.cls === 'x' && v.why === 'var' ? 'The star itself swells, shrinks or rotates spots into view: no object needs to pass in front.' : v.cls === 'n' ? 'Noise: random flicker in the measurements, nothing passing in front.' : `To scale: a ${size} object crossing a ${S.target.Rs ? sig(S.target.Rs, 2) + '× Sun-size' : 'Sun-size'} star blocks ${sig(v.depth * 100, 2)}% of its light.`;
+  $('#anicap').textContent = v.cls === 'x' && v.why === 'eb' ? `A companion star passing in front blocks ${pc}% of the system's light. Real stars this close glow too, so each eclipse dims the pair.`
+    : v.why === 'var' && tg.fa === 'odd' ? 'Something irregular, perhaps clumps of dust, drifts across the star. No orbiting planet makes dips like these.'
+    : v.why === 'var' ? 'The star itself swells, shrinks or rotates spots into view: no object needs to pass in front.'
+    : v.cls === 'n' ? 'Noise: random flicker in the measurements, nothing passing in front.'
+    : `To scale: a ${size} object crossing a ${tg.Rs ? sig(tg.Rs, 2) + '× Sun-size' : 'Sun-size'} star blocks ${pc}% of its light.`;
   drawZoom(); anim.start();
 }
 function drawZoom() {
@@ -1093,7 +1283,7 @@ function drawZoom() {
   const X = t => L + (t - x0) / (x1 - x0) * pw, Y = v => T + (1 - (v - y0) / (y1 - y0)) * ph;
   g.font = '12px Inter,system-ui,sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'right';
   const ys = niceStep(y1 - y0, 4);
-  for (let v = Math.ceil(y0 / ys) * ys; v <= y1; v += ys) { g.strokeStyle = 'rgba(0,229,255,.07)'; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.fillStyle = C.mut; g.fillText((v < 0 ? '−' : '') + sig(Math.abs(v * 100), 2) + '%', L - 6, Y(v)); }
+  for (let j = Math.ceil(y0 / ys); j * ys <= y1; j++) { const v = j * ys; g.strokeStyle = j ? 'rgba(0,229,255,.07)' : 'rgba(0,229,255,.2)'; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.fillStyle = C.mut; g.fillText(fmtPct(v, 2, ys), L - 6, Y(v)); }
   g.textAlign = 'center'; g.textBaseline = 'top';
   const hs = niceStep(hw * 48, 4);
   for (let hh = Math.ceil(-hw * 24 / hs) * hs; hh <= hw * 24; hh += hs) { const x = X(e.tc + hh / 24); g.fillStyle = C.mut; g.fillText((hh > 0 ? '+' : '') + sig(hh, 3) + ' h', x, h - B + 6); }
@@ -1115,21 +1305,26 @@ function drawZoom() {
 
 // transit animation, drawn to scale
 const anim = (() => {
-  const c = $('#anim'); let t0 = 0;
-  function draw(t) {
-    const e = S.sel; if (!e || $('#insp').hidden) return;
+  const c = $('#anim'); let t0 = 0, vis = true;
+  new IntersectionObserver(es => { vis = es[0].isIntersecting; }).observe(c);
+  const rnd = i => { const x = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
+  function draw(t, force) {
+    const e = S.sel; if (!e || $('#insp').hidden || (!vis && !force)) return;
     const { g, w, h } = canvas2d(c), v = e.v, tg = S.target;
     const R = Math.min(h * 0.36, w * 0.17), cx = w * 0.36, cy = h / 2;
     const col = starRGB(tg.Ts || tg.star?.Ts || 5772);
     const phase = ((t - t0) / 4200) % 1;
     let sx = 0, sr = 1;
-    if (v.why === 'var') sr = 1 + 0.05 * Math.sin(phase * 6.283);
+    if (v.why === 'var' && tg.fa !== 'odd') sr = 1 + 0.05 * Math.sin(phase * 6.283);
     const grd = g.createRadialGradient(cx - R * 0.2, cy - R * 0.2, R * 0.1, cx, cy, R * sr);
     grd.addColorStop(0, '#fff'); grd.addColorStop(0.55, rgb(col)); grd.addColorStop(1, rgb(col.map(x => x * 0.55)));
     g.shadowColor = rgb(col, 0.8); g.shadowBlur = 30; g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, R * sr, 0, 6.2832); g.fill(); g.shadowBlur = 0;
     if (v.why === 'var' && tg.fa === 'spots') { g.fillStyle = 'rgba(60,20,0,.45)'; for (const k of [0, 2.1, 4.2]) { const a = phase * 6.283 + k; const x = cx + Math.sin(a) * R * 0.6; if (Math.cos(a) > 0) { g.beginPath(); g.ellipse(x, cy + (k - 2) * R * 0.2, R * 0.16 * Math.cos(a), R * 0.16, 0, 0, 6.2832); g.fill(); } } }
     if (v.cls === 'n' || v.why === 'var' || v.why === 'sys') {
-      if (v.cls === 'n' || v.why === 'sys') { g.strokeStyle = 'rgba(162,182,207,.5)'; g.beginPath(); for (let x = w * 0.62; x < w - 12; x += 3) { const y = cy + (Math.random() - 0.5) * 18; x === w * 0.62 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke(); }
+      if (v.cls === 'n' || v.why === 'sys') { const f = Math.floor(t / 110); g.strokeStyle = 'rgba(162,182,207,.5)'; g.beginPath(); for (let x = w * 0.62, i = 0; x < w - 12; x += 3, i++) { const y = cy + (rnd(i + f * 97) - 0.5) * 18; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+      if (v.why === 'var' && tg.fa === 'odd') { // drifting clumps of dust
+        for (let k = 0; k < 4; k++) { const ph = (phase + k * 0.23) % 1, x = cx - R * 2 + ph * R * 4, y = cy + (rnd(k) - 0.5) * R * 0.9; g.fillStyle = `rgba(120,80,50,${0.22 + 0.18 * rnd(k + 9)})`; g.beginPath(); g.ellipse(x, y, R * (0.25 + 0.3 * rnd(k + 3)), R * (0.12 + 0.12 * rnd(k + 5)), rnd(k + 7) * 3, 0, 6.2832); g.fill(); }
+      }
       return;
     }
     const k = clamp(Math.sqrt(v.depth), 0.012, 1.2), r = Math.max(1.6, k * R);
@@ -1152,12 +1347,14 @@ const anim = (() => {
     for (let i = 0; i <= 60; i++) { const ph = i / 60, px = cx - R * 1.9 + ph * R * 3.8, d = Math.hypot(px - cx, y - cy); const cover = d > R + r ? 0 : d < R - r ? Math.min(1, (r / R) ** 2) : Math.min(1, (r / R) ** 2) * (R + r - d) / (2 * r); const yv = ly + Math.min(1, cover / Math.max(v.depth, 1e-4)) * h * 0.1; i ? g.lineTo(lx0 + ph * lw, yv) : g.moveTo(lx0 + ph * lw, yv); }
     g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(lx0 + phase * lw, ly + (() => { const d = Math.hypot(x - cx, y - cy); const cover = d > R + r ? 0 : d < R - r ? (r / R) ** 2 : (r / R) ** 2 * (R + r - d) / (2 * r); return Math.min(1, cover / Math.max(v.depth, 1e-4)) * h * 0.1; })(), 3, 0, 6.2832); g.fill();
   }
-  return { start() { t0 = performance.now(); anims.add(draw); if (reduceMotion) draw(t0 + 2100); } };
+  return { start() { t0 = performance.now(); if (reduceMotion) { anims.delete(draw); requestAnimationFrame(() => draw(t0 + 2100, true)); } else anims.add(draw); } };
 })();
 
 // ------------------------------------------------------------------ fold + BLS period search
 function foldOptions() {
-  const opts = (S.A?.known || []).map(k => ({ id: k.p.n, label: `${k.p.letter} · ${sig(k.P, 4)} d`, P: k.P, T0: k.T0, D: k.D ? k.D / 24 : null, col: k.col }));
+  const opts = (S.A?.known || []).filter(k => !k.loose).map(k => ({ id: k.p.n, label: `${k.p.letter} · ${sig(k.P, 4)} d`, P: k.P, T0: k.T0, D: k.D ? k.D / 24 : null, col: k.col }));
+  const Pb = S.target?.cb && BIN_P[S.target.host?.name || S.target.name];
+  if (Pb && S.A) { const deep = S.A.ev.filter(e => e.snr >= 7).sort((a, b) => (b.depthFit || b.depth) - (a.depthFit || a.depth))[0]; if (deep) opts.push({ id: 'bin', label: `The stars' eclipses · ${sig(Pb, 4)} d`, P: Pb, T0: deep.tc, D: deep.dur, col: C.red }); }
   if (S.bls) opts.push({ id: 'bls', label: `Your search · ${sig(S.bls.P, 4)} d`, P: S.bls.P, T0: S.bls.t0, D: S.bls.dur, col: C.vio });
   if (S.sel?.v?.fam && !S.sel.v.match) opts.push({ id: 'fam', label: `Dip repeats · ${sig(S.sel.v.fam.P, 4)} d`, P: S.sel.v.fam.P, T0: S.sel.tc, D: S.sel.dur, col: C.amb });
   return opts;
@@ -1165,11 +1362,11 @@ function foldOptions() {
 function renderFold() {
   const opts = foldOptions(), bar = $('#foldbar');
   if (!S.fold || !opts.some(o => o.id === S.fold.id)) { // start with the planet whose stacked transits stand out most
-    const k = S.A?.known?.length ? S.A.known.reduce((a, b) => stackSNR(b, S.A) > stackSNR(a, S.A) ? b : a) : null;
+    const kn = (S.A?.known || []).filter(k => !k.loose), k = kn.length ? kn.reduce((a, b) => stackSNR(b, S.A) > stackSNR(a, S.A) ? b : a) : null;
     const o = (k && opts.find(o => o.id === k.p.n)) || opts[0];
     S.fold = o ? { ...o, whole: S.fold?.whole || false } : null;
   }
-  bar.innerHTML = opts.length ? opts.map(o => `<button type="button" class="btn sm" data-f="${esc(o.id)}" aria-pressed="${S.fold?.id === o.id}" style="${S.fold?.id === o.id ? `border-color:${o.col};background:${o.col}22` : ''}">${esc(o.label)}</button>`).join('') + `<div class="seg" role="group" aria-label="Fold range"><button type="button" data-w="0" aria-pressed="${!S.fold?.whole}">Transit</button><button type="button" data-w="1" aria-pressed="${!!S.fold?.whole}">Whole orbit</button></div>` : '<span class="hint">No known period yet: run the search to find one.</span>';
+  bar.innerHTML = opts.length ? opts.map(o => `<button type="button" class="btn sm" data-f="${esc(o.id)}" aria-pressed="${S.fold?.id === o.id}" style="${S.fold?.id === o.id ? `border-color:${o.col};background:${o.col}22` : ''}">${esc(o.label)}</button>`).join('') + `<div class="seg" role="group" aria-label="Fold range"><button type="button" data-w="0" aria-pressed="${!S.fold?.whole}">Transit</button><button type="button" data-w="1" aria-pressed="${!!S.fold?.whole}">Whole orbit</button></div>` : '<span class="hint">No known period yet: press “Find the orbit” to search for one.</span>';
   drawFold();
 }
 $('#foldbar').addEventListener('click', ev => {
@@ -1190,7 +1387,7 @@ function drawFold() {
   const L = 54, R = 10, T = 14, B = 30, pw = w - L - R, ph = h - T - B;
   const X = x => L + (x + hwin) / (2 * hwin) * pw, Y = v => T + (1 - (v - y0) / (y1 - y0)) * ph;
   g.textAlign = 'right';
-  const ysT = niceStep(y1 - y0, 4); for (let v = Math.ceil(y0 / ysT) * ysT; v <= y1; v += ysT) { g.strokeStyle = 'rgba(0,229,255,.07)'; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.fillStyle = C.mut; g.fillText((v < 0 ? '−' : '') + sig(Math.abs(v * 100), 2) + '%', L - 6, Y(v)); }
+  const ysT = niceStep(y1 - y0, 4); for (let j = Math.ceil(y0 / ysT); j * ysT <= y1; j++) { const v = j * ysT; g.strokeStyle = j ? 'rgba(0,229,255,.07)' : 'rgba(0,229,255,.2)'; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.fillStyle = C.mut; g.fillText(fmtPct(v, 2, ysT), L - 6, Y(v)); }
   g.textAlign = 'center'; g.textBaseline = 'top';
   const unit = F.whole ? 1 : 24, us = niceStep(2 * hwin * unit, 5);
   for (let u = Math.ceil(-hwin * unit / us) * us; u <= hwin * unit; u += us) g.fillText((u > 0 ? '+' : '') + sig(u, 3) + (F.whole ? ' d' : ' h'), X(u / unit), h - B + 6);
@@ -1250,13 +1447,14 @@ async function runBLS() {
     for (const [mult, word] of [[1, 'matches'], [0.5, 'is half of'], [2, 'is double'], [1 / 3, 'is a third of'], [3, 'is triple']]) if (Math.abs(P / (k.P * mult) - 1) < 0.012) return { k, word, mult };
     return null;
   }).filter(Boolean);
-  const verdict = sde[bj] < 7 ? `<br>That peak is weak (strength ${sig(sde[bj], 2)}), so there may be no repeating dip here at all.` : '';
+  const verdict = sde[bj] >= 7 ? '' : known.length ? '<br>Weak on its own, but it lands right on a known planet’s period.' : '<br>That peak barely stands out from the noise, so there may be no repeating dip here at all.';
   $('#blsout').innerHTML = `Best orbit: <b>${sig(P, 5)} days</b> · depth ${sig(bi.depth * 100, 2)}% · lasts ${sig(bi.D * 24, 2)} h` +
     (known.length ? `<br><span class="ok">✓ ${known.map(x => `${x.word} the period NASA lists for ${esc(x.k.p.n)} (${sig(x.k.P, 6)} d)`).join('; ')}</span>` : A.known.length ? `<br>No match with the known planets: alias, binary, or something new?` : '') + verdict;
   btn.disabled = false; btn.textContent = 'Search again';
+  announce(`Best orbit ${sig(P, 5)} days.${known.length ? ' It matches ' + known[0].k.p.n + '.' : ''}`);
   S.fold = { id: 'bls', P, T0: t0, D: bi.D, col: C.vio, whole: false, label: '' }; renderFold();
 }
-function blsIdle() { const { g, w, h } = canvas2d($('#bc')); g.font = '13px Inter,system-ui,sans-serif'; g.fillStyle = C.mut; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Press the button: the signal for every', w / 2, h / 2 - 10); g.fillText('orbit it tests will be plotted here', w / 2, h / 2 + 10); }
+function blsIdle() { const { g, w, h } = canvas2d($('#bc')); g.font = '13px Inter,system-ui,sans-serif'; g.fillStyle = C.mut; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Press “Find the orbit”: the signal for every', w / 2, h / 2 - 10); g.fillText('orbit it tests will be plotted here', w / 2, h / 2 + 10); }
 function drawBLS(periods, power, upto, best) {
   const c = $('#bc'), { g, w, h } = canvas2d(c);
   const L = 44, R = 10, T = 12, B = 30, pw = w - L - R, ph = h - T - B;
@@ -1321,26 +1519,47 @@ const CURATED = {
   'au-mic': 'AU Microscopii is only about <b>22 million years old</b>, still surrounded by a dusty debris disk, with starspots and flares.',
   'kepler-36': 'Kepler-36’s two planets have wildly different densities yet pass within <b>about five Earth–Moon distances</b> of each other.',
 };
-function sptColor(tg) { const c = starRGB(tg.Ts || 5772); return [rgb(c.map(v => Math.min(255, v + 40))), rgb(c)]; }
+const SPT_COL = { O: '#9bb0ff', B: '#9fc3ff', A: '#d5e0ff', F: '#fff2d6', G: '#ffd27a', K: '#ffad5c', M: '#ff7a45', L: '#ff5a3a', T: '#ff4a6a', D: '#e8f0ff' };
+const hexMix = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+function sptColor(tg) {
+  const m = /[OBAFGKMLTD]/.exec(String(tg.spt || tg.star?.spt || '')), T = tg.Ts || tg.star?.Ts;
+  const cls = m ? m[0] : T ? (T > 30000 ? 'O' : T > 10000 ? 'B' : T > 7500 ? 'A' : T > 6000 ? 'F' : T > 5200 ? 'G' : T > 3700 ? 'K' : 'M') : 'G';
+  return [hexMix(SPT_COL[cls], '#ffffff', 0.5), SPT_COL[cls]];
+}
+// conservative habitable zone (Kopparapu et al. 2013): starlight at the inner (runaway greenhouse) and outer (maximum greenhouse) edges, in Earth units
+const KOP = [[1.0385, 1.2456e-4, 1.4612e-8, -7.6345e-12, -1.7511e-15], [0.3507, 5.9578e-5, 1.6707e-9, -3.0058e-12, -5.1925e-16]];
+function hzFlux(Ts) { const T = clamp(Ts || 5772, 2600, 7200) - 5780; return KOP.map(([S0, a, b, c, d]) => S0 + a * T + b * T ** 2 + c * T ** 3 + d * T ** 4); }
+const lumOf = tg => (tg.Rs || 1) ** 2 * ((tg.Ts || 5772) / 5772) ** 4;
+function semiMajor(p, tg) { return p.a || (p.P ? Math.cbrt((tg.Ms || 1) * (p.P / 365.25) ** 2) : null); }
+function flux(p, tg) { if (p.S) return p.S; const a = semiMajor(p, tg); return a && tg.Rs && tg.Ts ? lumOf(tg) / a ** 2 : null; }
 function bright(V) { return !fin(V) ? '' : V < 6 ? 'naked eye' : V < 9 ? 'binoculars' : V < 13 ? 'backyard telescope' : 'big telescope'; }
 function factsFor(tg) {
-  const out = [];
-  if (tg.kind === 'fa') { out.push(esc(tg.blurb)); }
+  const out = [], ps = tg.planets || [], nm = esc(tg.name), Y = new Date().getUTCFullYear();
+  if (tg.kind === 'fa') out.push(esc(tg.blurb));
   if (CURATED[tg.slug]) out.push(CURATED[tg.slug]);
-  if (tg.kind === 'star') out.push(`No planets are known around ${esc(tg.name)} yet. Scan its light curve: if a dip repeats on a schedule, you might be looking at the first one.`);
-  const ly = tg.d ? tg.d * 3.26156 : null;
-  if (ly) out.push(ly < 2026 ? `The starlight from ${esc(tg.name)} reaching your eyes tonight left it around <b>${Math.round(2026 - ly)}</b>, about ${fmt(ly)} years ago.` : `${esc(tg.name)} is about <b>${fmt(ly)} light-years</b> away: its light left before ${ly > 4000 ? 'the pyramids were built' : 'the Roman Empire'}.`);
-  for (const p of tg.planets || []) {
-    if (p.P) out.push(p.P < 1 ? `A year on <b>${esc(p.n)}</b> lasts just <b>${sig(p.P * 24, 3)} hours</b>.` : p.P < 400 ? `A year on <b>${esc(p.n)}</b> lasts <b>${sig(p.P, 3)} Earth days</b>.` : `${esc(p.n)} takes <b>${sig(p.P / 365.25, 3)} Earth years</b> to orbit once.`);
-    if (p.Teq) { const c = p.Teq - 273; out.push(`${esc(p.n)} is about <b>${fmt(c)} °C</b>${c > 1538 ? ', hot enough to melt iron' : c > 327 ? ', hot enough to melt lead' : c > 100 ? ', above the boiling point of water' : c > -10 && c < 60 ? ': a temperature where liquid water could exist' : c < -150 ? ', colder than anywhere on Earth' : ''}.`); }
-    if (p.R) out.push(`${esc(p.n)} is <b>${p.R < 15 ? sig(p.R, 2) + ' times as wide as Earth' : sig(p.R / 11.21, 2) + ' times as wide as Jupiter'}</b> (${sizeWord(p.R)}).`);
-    if (p.jw) out.push(`JWST has observed <b>${esc(p.n)}</b> crossing its star ${p.jw} time${p.jw > 1 ? 's' : ''} to study its atmosphere.`);
-    if (p.S && p.S > 0.35 && p.S < 1.75) out.push(`${esc(p.n)} gets about <b>${sig(p.S, 2)}× the sunlight Earth does</b>, inside the zone where liquid water could exist.`);
-    if (p.y) out.push(`${esc(p.n)} was found in <b>${p.y}</b>: astronomers ${METHOD_TXT[p.method] || 'used the ' + esc(p.method) + ' method'}${p.facility ? `, using ${esc(p.facility.replace(/ \(.*\)/, ''))}` : ''}.`);
-    if (out.length > 14) break;
+  if (tg.kind === 'star') out.push(`No planets are known around ${nm} yet. If its light curve shows a dip that repeats on a schedule, that could be the first one.`);
+  if (ps.length && tg.Ts) {
+    const [si, so] = hzFlux(tg.Ts), hz = ps.filter(p => { const f = flux(p, tg); return f && f <= si && f >= so; });
+    if (hz.length) out.push(`<b>${hz.map(p => esc(p.n)).join(', ').replace(/, ([^,]*)$/, ' and $1')}</b> ${hz.length > 1 ? 'orbit' : 'orbits'} in ${nm}'s <b>habitable zone</b>, getting between ${sig(so, 2)}× and ${sig(si, 2)}× the sunlight Earth gets: the range where a rocky planet could keep liquid water on its surface.`);
   }
-  if (tg.Ts) out.push(`${esc(tg.name)} glows at <b>${fmt(tg.Ts)} K</b>, ${tg.Ts > 5772 ? sig(tg.Ts / 5772, 2) + '× hotter than' : sig(5772 / tg.Ts, 2) + '× cooler than'} the Sun.`);
-  if (tg.cb) out.push(`This system has <b>more than one star</b>: its planet${(tg.planets || []).length > 1 ? 's orbit' : ' orbits'} two suns.`);
+  const ly = tg.d ? tg.d * 3.26156 : null;
+  if (ly) {
+    const yr = Math.round(Y - ly), when = ly >= 4590 ? 'before the Great Pyramid of Giza was built' : ly >= Y + 27 ? 'before the Roman Empire began' : yr >= 1 ? `around the year ${yr}` : `around ${1 - yr} BC`;
+    out.push(`${nm} is about <b>${fmt(ly)} light-years</b> away: the starlight reaching Earth tonight left it ${when}.`);
+  }
+  const per = ps.map(p => {
+    const f = [], n = esc(p.n);
+    if (p.contr) f.push(`${n} is flagged in NASA's archive as <b>disputed</b>: some astronomers doubt that it's real.`);
+    if (p.y) f.push(`${n} was found in <b>${p.y}</b>: astronomers ${METHOD_TXT[p.method] || 'used the ' + esc(p.method) + ' method'}${p.facility ? `, using ${esc(p.facility.replace(/ \(.*\)/, ''))}` : ''}.`);
+    if (p.P) f.push(p.P < 1 ? `A year on <b>${n}</b> lasts just <b>${sig(p.P * 24, 3)} hours</b>.` : p.P < 400 ? `A year on <b>${n}</b> lasts <b>${sig(p.P, 3)} Earth days</b>.` : `${n} takes <b>${sig(p.P / 365.25, 3)} Earth years</b> to orbit once.`);
+    if (p.R) f.push(`${n} is <b>${p.R < 15 ? sig(p.R, 2) + ' times as wide as Earth' : sig(p.R / 11.21, 2) + ' times as wide as Jupiter'}</b> (${sizeWord(p.R)}).`);
+    if (p.Teq) { const c = Math.round(p.Teq - 273); f.push(`${n}'s equilibrium temperature is about <b>${c < 0 ? '−' + fmt(-c) : fmt(c)} °C</b>${c > 1538 ? ', hot enough to melt iron' : c > 327 ? ', hot enough to melt lead' : ''}. That's what a bare, airless planet would reach; for Earth it's −18 °C, and our air warms us to about 15 °C.`); }
+    if (p.jw) f.push(`JWST has <b>${p.jw} approved transit observation${p.jw > 1 ? 's' : ''}</b> of ${n}, to study its atmosphere.`);
+    return f;
+  });
+  for (let i = 0; out.length < 18 && per.some(f => f.length > i); i++) for (const f of per) if (f[i] && out.length < 18) out.push(f[i]);
+  if (tg.Ts) { const d = Math.round(Math.abs(tg.Ts / 5772 - 1) * 100); out.push(`${nm} glows at <b>${fmt(tg.Ts)} K</b>, ${d < 3 ? 'about as hot as the Sun’s surface' : `${d}% ${tg.Ts > 5772 ? 'hotter' : 'cooler'} than the Sun’s surface (5,772 K)`}.`); }
+  if (tg.cb) out.push(`This system has <b>two stars</b>: its planet${ps.length > 1 ? 's orbit' : ' orbits'} both of them, so there are double sunsets.`);
   return [...new Set(out)];
 }
 function renderFact() { $('#fact').innerHTML = S.facts.length ? S.facts[S.factI % S.facts.length] : ''; }
@@ -1357,6 +1576,7 @@ function renderDossier(tg) {
   const al = [tg.hd, tg.hip, tg.koi, tg.tic && 'TIC ' + tg.tic, tg.kic && 'KIC ' + tg.kic, tg.epic && 'EPIC ' + tg.epic, ...(tg.aka || [])].filter(x => x && x !== tg.name);
   $('#talt').textContent = [...new Set(al)].slice(0, 6).join(' · ');
   const [c1, c2] = sptColor(tg), sv = $('#starviz');
+  sv.title = (tg.spt || tg.star?.spt) ? `Coloured by spectral type ${tg.spt || tg.star?.spt}` : 'Coloured by temperature';
   sv.style.setProperty('--sc', c1); sv.style.setProperty('--sc2', c2);
   const sz = clamp(46 + Math.log2(tg.Rs || 1) * 13, 24, 78); sv.querySelector('i').style.width = sv.querySelector('i').style.height = sz + 'px';
   const st = tg.star || {};
@@ -1373,60 +1593,80 @@ function renderDossier(tg) {
     kv.push(['Temperature', tg.Ts ? `${fmt(tg.Ts)} K` : '—'], ['Mass', tg.Ms ? `${sig(tg.Ms, 2)} <small>× Sun</small>` : '—']);
   } else {
     kv.push(['Type', esc(tg.kind === 'fa' ? tg.label : (tg.otypeText || 'Star'))], ['Spectral type', esc(spt || '—')]);
+    if (tg.planets?.length) kv.push(['Planets', `${tg.planets.length} <small>never transits</small>`]);
   }
-  $('#tkv').innerHTML = kv.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
+  const rows = kv.filter(([, b]) => b !== '—');
+  $('#tkv').style.setProperty('--n', rows.length);
+  $('#tkv').innerHTML = rows.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
   S.facts = factsFor(tg); S.factI = 0; renderFact();
   renderPlanets(tg); orbit.set(tg);
 }
 function renderPlanets(tg) {
-  const box = $('#plist');
-  if (tg.kind !== 'host') {
+  const box = $('#plist'), ps = tg.planets || [];
+  if (!ps.length) {
     $('#plh').textContent = 'Planets'; $('#plhint').textContent = '';
-    box.innerHTML = `<p class="hint" style="margin:0">${tg.kind === 'fa' ? 'None: these dips come from the star(s) themselves. That’s why it’s in the false alarm gallery.' : 'None known. Every dip you find here is unexplained, so vet it carefully.'}</p>`;
+    box.innerHTML = `<p class="hint" style="margin:0">${tg.kind === 'fa' ? 'None: these dips come from the star(s) themselves. That’s why it’s in the false alarm gallery.' : 'None known. Any dip you find here has no known planet to explain it, so vet it carefully.'}</p>`;
     return;
   }
-  $('#plh').textContent = tg.planets.length > 1 ? `${tg.planets.length} planets` : '1 planet';
-  $('#plhint').textContent = tg.transits ? 'tap one to highlight its transits' : '';
-  box.innerHTML = tg.planets.map((p, i) => {
-    const bits = [p.P ? (p.P < 1 ? `${sig(p.P * 24, 3)}-hour orbit` : `${sig(p.P, 3)}-day orbit`) : p.a ? `${sig(p.a, 3)} AU from star` : '', p.R ? `${p.R < 15 ? sig(p.R, 2) + ' R⊕' : sig(p.R / 11.21, 2) + ' R♃'} (${sizeWord(p.R)})` : p.M ? `${p.M > 300 ? sig(p.M / 317.8, 2) + ' M♃' : sig(p.M, 2) + ' M⊕'}${p.Mp ? ' min.' : ''}` : '', p.Teq ? `${fmt(p.Teq)} K` : '', esc(p.method)].filter(Boolean);
-    return `<button type="button" class="pl" data-i="${i}" aria-pressed="${S.hiPlanet === p}"><span class="sw" style="--c:${p.col}"></span><span class="pn">${esc(p.n)}</span><span class="py">${p.y || ''}</span><span class="pm">${bits.join(' · ')}${p.tr ? '' : ' · does not transit'}</span></button>`;
+  $('#plh').textContent = ps.length > 1 ? `${ps.length} planets` : '1 planet';
+  $('#plhint').textContent = ps.some(p => p.tr) ? 'tap one to find its transits' : '';
+  const x = (v, one) => `${sig(v, 2)}× ${one}`;
+  box.innerHTML = (tg.kind === 'fa' ? '<p class="hint" style="margin:0 0 4px">The dips here are the stars eclipsing each other. This planet never crosses in front of them.</p>' : '') + ps.map((p, i) => {
+    const bits = [p.P ? (p.P < 1 ? `${sig(p.P * 24, 3)}-hour orbit` : `${sig(p.P, 3)}-day orbit`) : p.a ? `${sig(p.a, 3)} AU from star` : '', p.R ? `${p.R < 15 ? x(p.R, 'Earth') : x(p.R / 11.21, 'Jupiter')} wide` : p.M ? `${p.M > 300 ? x(p.M / 317.8, 'Jupiter') : x(p.M, 'Earth')} mass${p.Mp ? ' (min.)' : ''}` : '', p.Teq ? `${fmt(p.Teq)} K` : '', esc(p.method)].filter(Boolean);
+    return `<button type="button" class="pl" data-i="${i}" aria-pressed="${S.hiPlanet === p}"><span class="sw" style="--c:${p.col}"></span><span class="pn">${esc(p.n)}${p.contr ? ' <span class="disp">disputed</span>' : ''}</span><span class="py">${p.y || ''}</span><span class="pm">${bits.join(' · ')}${p.tr ? '' : ' · does not transit'}</span></button>`;
   }).join('');
 }
 $('#plist').addEventListener('click', ev => {
   const b = ev.target.closest('.pl'); if (!b || !S.target.planets) return;
   const p = S.target.planets[+b.dataset.i];
-  S.hiPlanet = S.hiPlanet === p ? null : p;
-  renderPlanets(S.target); drawLC(); orbit.hi(S.hiPlanet);
-  if (S.hiPlanet && S.A) {
-    const k = S.A.known.find(k => k.p === p);
-    if (k) { S.fold = { id: p.n, P: k.P, T0: k.T0, D: k.D ? k.D / 24 : null, col: k.col, whole: false }; renderFold(); const e = S.A.ev.filter(e => e.v.match?.k === k).sort((a, b) => b.snr - a.snr)[0]; if (e) selectDip(e); }
-    else if (!p.tr) toast(`${p.n} doesn't pass in front of its star from our view, so it makes no dips. It was found by ${p.method.toLowerCase()}.`);
-    else toast(`No transit of ${p.n} falls inside this observation. Try another sector or quarter.`);
-  }
+  if (S.hiPlanet === p) { S.hiPlanet = null; renderPlanets(S.target); drawLC(); orbit.hi(null); return; }
+  focusPlanet(p);
 });
+function focusPlanet(p, quiet) { // highlight a planet, stack its orbits, and open its best transit
+  S.hiPlanet = p; renderPlanets(S.target); orbit.hi(p); drawLC();
+  const A = S.A; if (!A) return;
+  const k = A.known.find(k => k.p === p), mine = A.ev.filter(e => e.v?.pl === p).sort((a, b) => b.snr - a.snr);
+  if (k && !k.loose) { S.fold = { id: p.n, P: k.P, T0: k.T0, D: k.D ? k.D / 24 : null, col: k.col, whole: false }; renderFold(); }
+  if (mine.length) { selectDip(mine[0], !quiet); return; }
+  if (k && !k.loose) {
+    const covd = k.times.filter(z => z.cov);
+    for (const z of covd) {
+      const e = A.ev.filter(e => Math.abs(e.tc - z.tc) < Math.max((k.D || 2) / 48, 0.05)).sort((a, b) => b.snr - a.snr)[0];
+      if (e) { selectDip(e, !quiet); if (e.snr < threshold()) toast(`This transit of ${p.n} is below your threshold, but here's the analysis.`); return; }
+    }
+    toast(covd.length ? `${p.n}'s transits are too faint to see one at a time here. Stack them in the fold panel below.` : `No transit of ${p.n} falls inside this observation. Try another sector or quarter.`);
+    return;
+  }
+  if (k?.loose) toast(`${p.n} orbits two stars, so its transits don't keep a fixed timetable. Look for a dip that is off the stars' eclipse clock.`);
+  else if (!p.tr) toast(`${p.n} doesn't pass in front of its star from our view, so it makes no dips. It was found by ${p.method.toLowerCase()}.`);
+  else toast(`No transit of ${p.n} falls inside this observation. Try another sector or quarter.`);
+}
 
 const orbit = (() => {
-  const c = $('#orbit'); let tg = null, hi = null, list = [], scale = 'linear';
+  const c = $('#orbit'); let tg = null, hi = null, list = [], scale = 'linear', vis = true;
+  new IntersectionObserver(es => { vis = es[0].isIntersecting; }).observe(c);
   function set(t) {
     tg = t; hi = null; list = [];
-    const ps = (t.planets || []).map(p => ({ p, a: p.a || (p.P && t.Ms ? Math.cbrt(t.Ms * (p.P / 365.25) ** 2) : p.P ? Math.cbrt((p.P / 365.25) ** 2) : null) })).filter(x => x.a);
+    const ps = (t.planets || []).map(p => ({ p, a: semiMajor(p, t) })).filter(x => x.a);
     const amax = Math.max(...ps.map(x => x.a), 0.01), amin = Math.min(...ps.map(x => x.a), amax);
     scale = amax / amin > 12 ? 'sqrt' : 'linear';
     list = ps.map((x, i) => ({ ...x, th: i * 2.4 + Math.random(), rr: scale === 'sqrt' ? Math.sqrt(x.a / amax) : x.a / amax }));
-    $('#orbitp .hint').textContent = !list.length ? (t.kind === 'host' ? 'orbit sizes unknown' : 'no planets to show') : scale === 'sqrt' ? 'distances on a square-root scale' : 'distances to scale';
-    anims.add(draw); if (reduceMotion) draw(0);
+    $('#orbitp .hint').textContent = scale === 'sqrt' ? 'distances on a square-root scale' : 'distances to scale';
+    $('#orbitp').hidden = !list.length;
+    if (reduceMotion) requestAnimationFrame(() => draw(0, true));
   }
+  if (!reduceMotion) anims.add(t => draw(t));
   let last = 0;
-  function draw(time) {
-    if (!tg) return;
+  function draw(time, force) {
+    if (!tg || !list.length || (!vis && !force)) return;
     const { g, w, h } = canvas2d(c), cx = w / 2, cy = h / 2, R = Math.min(w, h) / 2 - 22;
     const dt = last ? Math.min(100, time - last) : 0; last = time;
     const col = starRGB(tg.Ts || 5772);
     // habitable zone
     if (tg.kind === 'host' && list.length) {
-      const L = (tg.Rs || 1) ** 2 * ((tg.Ts || 5772) / 5772) ** 4, amax = Math.max(...list.map(x => x.a));
+      const L = lumOf(tg), amax = Math.max(...list.map(x => x.a)), [si, so] = hzFlux(tg.Ts);
       const toR = a => (scale === 'sqrt' ? Math.sqrt(a / amax) : a / amax) * R;
-      const i0 = toR(0.95 * Math.sqrt(L)), o0 = toR(1.67 * Math.sqrt(L));
+      const i0 = toR(Math.sqrt(L / si)), o0 = toR(Math.sqrt(L / so));
       if (i0 < R * 1.6) { g.fillStyle = 'rgba(67,240,180,.08)'; g.beginPath(); g.arc(cx, cy, Math.min(o0, R * 1.6), 0, 6.2832); g.arc(cx, cy, i0, 0, 6.2832, true); g.fill(); if (o0 > 30 && i0 < R) { g.fillStyle = 'rgba(67,240,180,.6)'; g.font = '11.5px Inter,system-ui,sans-serif'; g.textAlign = 'center'; g.fillText('habitable zone', cx, cy - Math.min((i0 + o0) / 2, R) + 4); } }
     }
     const sr = clamp(6 + Math.log2((tg.Rs || 1) + 1) * 4, 5, 16);
@@ -1447,7 +1687,7 @@ const orbit = (() => {
     }
     if (!list.length) { g.fillStyle = C.mut; g.textAlign = 'center'; g.font = '14px Inter,system-ui,sans-serif'; g.fillText(tg.kind === 'host' ? 'Orbit sizes not measured yet' : 'No orbiting planets known', cx, cy + sr + 26); }
   }
-  return { set, hi(p) { hi = p; } };
+  return { set, hi(p) { hi = p; if (reduceMotion) draw(0, true); } };
 })();
 
 // ------------------------------------------------------------------ target selection + routing
@@ -1456,14 +1696,17 @@ async function selectTarget(tg) {
   S.target = tg; S.lc = null; S.A = null; S.sel = null; S.hiPlanet = null; S.sources = []; S.bls = null; S.fold = null; S.noLC = false;
   document.title = `${tg.name} · ExoHunter`;
   renderDossier(tg); refreshAll(); drawLC(); setInsp(false); $('#foldp').hidden = true;
-  $('#blsout').innerHTML = ''; $('#blsgo').textContent = 'Search for a period (BLS)'; $('#blsgo').disabled = false; blsIdle();
+  $('#blsout').innerHTML = ''; $('#blsgo').textContent = 'Find the orbit'; $('#blsgo').disabled = false; blsIdle();
   $('#srcline').innerHTML = ''; $('#srcsel').innerHTML = '<option>Finding observations…</option>';
   sky2.mark(tg);
   overlay(`<div class="spinner"></div><b>Loading ${esc(tg.name)}</b><span>Looking up its observations in NASA's archive…</span>`);
   const savedId = tg.kind === 'fa' ? tg.id : tg.slug;
   let shown = false;
   if (S.curves.has(savedId)) {
-    try { const c = await fetchJSON(`data/curves/${savedId}.json`); if (id !== S.loadId) return; setLC(decodeSaved(c)); shown = true; } catch (e) { console.warn(e); }
+    try {
+      const pre = S.prefetch?.id === savedId ? await S.prefetch.p : null; S.prefetch = null;
+      const c = pre || await fetchJSON(`data/curves/${savedId}.json`); if (id !== S.loadId) return; setLC(decodeSaved(c)); shown = true;
+    } catch (e) { console.warn(e); }
   }
   const ctl = new AbortController(); S.ctrl = ctl;
   let srcs = [];
@@ -1475,7 +1718,8 @@ async function selectTarget(tg) {
   if (shown) {
     updateSrcSelect();
     const same = srcs.find(s => s.url === S.lc.url);
-    if (same && S.online !== false) streamSource(same, id, true); // quietly upgrade the saved copy to a live download
+    const nc = navigator.connection, thin = nc && (nc.saveData || /(^|-)(2g|3g)$/.test(nc.effectiveType || ''));
+    if (same && S.online !== false && !thin) streamSource(same, id, true); // quietly upgrade the saved copy to a live download
     return;
   }
   if (srcs.length) {
@@ -1492,7 +1736,7 @@ async function selectTarget(tg) {
   }
   $('#srcsel').innerHTML = '<option>No light curves</option>'; $('#srcsel').disabled = true;
   const why = tg.kind === 'host' && !tg.transits
-    ? `${esc(tg.name)}'s planet${tg.planets.length > 1 ? 's don’t' : ' doesn’t'} pass in front of the star from our point of view, so there are no dips to see. ${tg.planets[0].method === 'Radial Velocity' ? 'It was found by measuring the star wobble instead.' : `It was found by ${esc(tg.planets[0].method.toLowerCase())}.`}`
+    ? `${esc(tg.name)}'s planet${tg.planets.length > 1 ? 's don’t' : ' doesn’t'} pass in front of the star from our point of view, so there are no dips to see. ${tg.planets[0].method === 'Radial Velocity' ? `${tg.planets.length > 1 ? 'They were' : 'It was'} found by measuring the star's wobble instead.` : `${tg.planets.length > 1 ? 'They were' : 'It was'} found by ${esc(tg.planets[0].method.toLowerCase())}.`}`
     : S.online === false ? 'NASA’s MAST archive can’t be reached from this browser right now, and there’s no saved copy for this star.' : 'NASA’s TESS, Kepler and K2 archives have no 2-minute or long-cadence light curve for this star.';
   overlay(`<b>No light curve for ${esc(tg.name)}</b><span>${why}</span><button class="btn" type="button" id="randbtn2">Try a random star with transits</button>`);
   S.noLC = true; setInsp(false);
@@ -1533,9 +1777,19 @@ async function resolveStar(q) {
   }
   if (id !== S.loadId) return;
   const g = tag => x.querySelector(tag)?.textContent?.trim();
-  const aliases = [...x.querySelectorAll('alias')].map(a => a.textContent.trim());
-  if (!g('jradeg')) { overlay(`<b>No star called "${esc(q)}"</b><span>SIMBAD doesn't recognise that name. Try another spelling, or a catalogue number like "HD 189733" or "TIC 25155310".</span>`); $('#tkind').innerHTML = '<i class="dot"></i><span>Not found</span>'; S.noLC = true; setInsp(false); return; }
-  const ids = new Set(aliases.map(norm)); ids.add(norm(g('oname')));
+  const aliases = [...x.querySelectorAll('alias')].map(a => a.textContent.trim().replace(/^(NAME|V\*|\*\*|\*)\s+/, ''));
+  if (!g('jradeg')) {
+    const dym = fuzzy(norm(q)).slice(0, 3);
+    overlay(`<b>No star called "${esc(q)}"</b><span>SIMBAD doesn't recognise that name. Try another spelling, or a catalogue number like "HD 189733" or "TIC 25155310".</span>${dym.length ? `<div class="dym">${dym.map((it, i) => `<button class="btn${i ? '' : ' pri'}" type="button" data-go="${esc(it.type === 'fa' ? it.f.id : it.h.slug)}">Did you mean ${esc(it.label)}?</button>`).join('')}</div>` : ''}`);
+    $('#lcov').querySelectorAll('[data-go]').forEach(b => { b.onclick = () => go(b.dataset.go); });
+    $('#tkind').innerHTML = '<i class="dot"></i><span>Not found</span>'; S.noLC = true; setInsp(false); return;
+  }
+  const ids = new Set(aliases.map(norm)); ids.add(norm(g('oname')?.replace(/^(NAME|V\*|\*\*|\*)\s+/, '')));
+  for (const h of S.hosts.values()) for (const p of h.planets) if (ids.has(norm(p.n))) { S.pend = p; location.replace('#' + h.slug); return; }
+  if (/^Pl/.test(g('otype') || '')) { // a planet NASA doesn't list under this name: try its star
+    const hostIds = new Set([...ids].map(i => i.replace(/[b-k]$/, '')));
+    for (const h of S.hosts.values()) if (hostIds.has(norm(h.name)) || (h.hd && hostIds.has(norm(h.hd)))) { location.replace('#' + h.slug); return; }
+  }
   for (const h of S.hosts.values()) if (ids.has(norm(h.name)) || (h.hd && ids.has(norm(h.hd))) || (h.hip && ids.has(norm(h.hip))) || (h.tic && ids.has('tic' + h.tic)) || (h.kic && ids.has('kic' + h.kic))) { location.replace('#' + h.slug); return; }
   for (const f of S.fa.values()) if (ids.has(norm(f.name)) || (f.star?.tic && ids.has('tic' + f.star.tic))) { location.replace('#' + f.id); return; }
   const num = pfx => { const a = aliases.find(a => a.startsWith(pfx + ' ')); return a ? +a.split(' ')[1] : null; };
@@ -1567,20 +1821,26 @@ function randomStar() {
     return `<span class="tag">${h.kic ? 'Kepler' : h.sectors ? 'TESS' : 'K2'} light curve</span>`;
   };
   const sub = it => it.type === 'fa' ? esc(it.f.label) : it.type === 'planet' ? `planet of ${esc(it.h.name)}${it.p.y ? ' · found ' + it.p.y : ''} · ${esc(it.p.method)}` : `star · ${it.h.planets.length} planet${it.h.planets.length > 1 ? 's' : ''}${it.h.d ? ' · ' + fmt(it.h.d * 3.26156) + ' ly' : ''}`;
+  function fit() { if (!ul.children.length || !window.visualViewport) return; const top = ul.getBoundingClientRect().top; ul.style.maxHeight = Math.max(150, visualViewport.height + visualViewport.offsetTop - top - 10) + 'px'; }
   function show() {
     const v = q.value.trim(); items = search(v); act = items.length ? 0 : -1;
-    let html = items.map((it, i) => `<li role="option" id="sg${i}" aria-selected="${i === act}" data-i="${i}"><div><div class="t">${esc(it.label)}</div><div class="s">${sub(it)}</div></div>${tagOf(it)}</li>`).join('');
+    let html = items.map((it, i) => `<li role="option" id="sg${i}" aria-selected="${i === act}" data-i="${i}"><div><div class="t">${it.fuzzy ? 'Did you mean ' : ''}${esc(it.label)}${it.fuzzy ? '?' : ''}</div><div class="s">${sub(it)}</div></div>${tagOf(it)}</li>`).join('');
     if (v.length >= 2) html += `<li role="option" id="sg${items.length}" data-i="${items.length}" aria-selected="${!items.length}"><div><div class="t">Search all stars for "${esc(v)}"</div><div class="s">Look it up in SIMBAD and scan NASA's TESS & Kepler archives</div></div><span class="tag">any star</span></li>`;
     if (!items.length && v.length >= 2) act = 0;
     ul.innerHTML = v ? html : ''; q.setAttribute('aria-expanded', String(!!v));
+    if (act >= 0 && v) q.setAttribute('aria-activedescendant', 'sg' + act); else q.removeAttribute('aria-activedescendant');
+    fit();
   }
+  const close = () => { ul.innerHTML = ''; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant'); };
   function choose(i) {
-    const v = q.value.trim(); ul.innerHTML = ''; q.setAttribute('aria-expanded', 'false'); q.blur();
-    const it = items[i];
-    if (it) { if (it.type === 'planet') { const h = it.h; go(h.slug); setTimeout(() => { if (S.target === h) { S.hiPlanet = it.p; renderPlanets(h); orbit.hi(it.p); drawLC(); } }, 60); } else go(it.type === 'fa' ? it.f.id : it.h.slug); }
-    else if (v) go(slug(v));
-    q.value = '';
+    const v = q.value.trim(), it = items[i]; close();
+    if (it) {
+      if (it.type === 'planet') { if (S.target === it.h && S.A) focusPlanet(it.p); else { S.pend = it.p; go(it.h.slug); } }
+      else go(it.type === 'fa' ? it.f.id : it.h.slug);
+    } else if (v) go(slug(v));
+    q.value = ''; q.blur();
     $('#dossier').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    $('#tname').focus({ preventScroll: true });
   }
   q.addEventListener('input', show);
   q.addEventListener('focus', () => { if (q.value) show(); });
@@ -1588,15 +1848,17 @@ function randomStar() {
     const n = ul.children.length;
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); if (!n) return; act = (act + (ev.key === 'ArrowDown' ? 1 : -1) + n) % n; [...ul.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === act))); q.setAttribute('aria-activedescendant', 'sg' + act); ul.children[act]?.scrollIntoView({ block: 'nearest' }); }
     else if (ev.key === 'Enter') { ev.preventDefault(); if (q.value.trim()) choose(act < 0 ? items.length : act); }
-    else if (ev.key === 'Escape') { ul.innerHTML = ''; q.setAttribute('aria-expanded', 'false'); }
+    else if (ev.key === 'Escape') close();
   });
-  ul.addEventListener('pointerdown', ev => { const li = ev.target.closest('li'); if (li) { ev.preventDefault(); choose(+li.dataset.i); } });
-  document.addEventListener('pointerdown', ev => { if (!ev.target.closest('.search')) { ul.innerHTML = ''; q.setAttribute('aria-expanded', 'false'); } });
+  ul.addEventListener('pointerdown', ev => { if (ev.pointerType === 'mouse') ev.preventDefault(); }); // keep focus in the box; touch must be free to scroll the list
+  ul.addEventListener('click', ev => { const li = ev.target.closest('li'); if (li) choose(+li.dataset.i); });
+  document.addEventListener('pointerdown', ev => { if (!ev.target.closest('.search')) close(); });
+  window.visualViewport?.addEventListener('resize', fit);
 }
 
 // ------------------------------------------------------------------ quick picks + false-alarm gallery
 function renderPicks() {
-  const picks = [['hd-209458', 'first transit seen'], ['trappist-1', '7 Earth-size worlds'], ['kepler-22', 'habitable zone'], ['wasp-12', 'doomed giant'], ['kepler-16', 'two suns'], ['toi-700', 'TESS Earth-size'], ['algol', 'false alarm'], ['boyajians-star', 'mystery dips'], ['polaris', 'any star: the North Star']];
+  const picks = [['hd-209458', 'first transit seen'], ['algol', 'false alarm'], ['trappist-1', '7 Earth-size worlds'], ['kepler-16', 'two suns'], ['polaris', 'any star: the North Star'], ['wasp-12', 'doomed giant'], ['kepler-22', 'habitable zone'], ['boyajians-star', 'mystery dips']];
   $('#picks').innerHTML = picks.filter(([s]) => S.bySlug.has(s) || S.fa.has(s) || s === 'polaris').map(([s, d]) => {
     const t = S.bySlug.get(s) || S.fa.get(s), fa = S.fa.has(s);
     return `<button type="button" class="pick" data-s="${s}"><span class="dot" style="--c:${fa ? C.red : s === 'polaris' ? C.amb : C.cy}"></span>${esc(t ? t.name : 'Polaris')} <small>${d}</small></button>`;
@@ -1617,7 +1879,8 @@ $('#gal').addEventListener('click', ev => { const b = ev.target.closest('.card')
 
 // ------------------------------------------------------------------ sky map
 const sky2 = (() => {
-  const c = $('#skymap'); let base = null, pts = [], mark = null, filt = new Set(), visible = false, W = 0, H = 0;
+  const c = $('#skymap'); let base = null, pts = [], mark = null, peek = null, filt = new Set(), visible = false, W = 0, H = 0;
+  const touch = matchMedia('(hover: none)');
   const hammer = (ra, dec) => { let l = (ra > 180 ? ra - 360 : ra) * Math.PI / 180; l = -l; const b = dec * Math.PI / 180, z = Math.sqrt(1 + Math.cos(b) * Math.cos(l / 2)); return [2 * Math.SQRT2 * Math.cos(b) * Math.sin(l / 2) / z, Math.SQRT2 * Math.sin(b) / z]; };
   const gal2eq = (l, b) => { // galactic -> equatorial (J2000), degrees
     const r = Math.PI / 180, lr = l * r, br = b * r, ra0 = 192.85948 * r, de0 = 27.12825 * r, l0 = 122.93192 * r;
@@ -1635,18 +1898,21 @@ const sky2 = (() => {
     for (let dec = -60; dec <= 60; dec += 30) { g.beginPath(); for (let ra = 0; ra <= 360; ra += 4) { const [x, y] = P(ra === 360 ? 180.001 : (ra + 180.001) % 360, dec); ra ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
     for (let ra = 0; ra < 360; ra += 60) { g.beginPath(); for (let dec = -90; dec <= 90; dec += 3) { const [x, y] = P(ra + 0.001, dec); dec > -90 ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
     // Milky Way band
-    g.strokeStyle = 'rgba(180,147,255,.16)'; g.lineWidth = Math.max(10, h / 18); g.lineCap = 'round';
+    g.save(); g.beginPath(); g.ellipse(w / 2, h / 2, 2 * Math.SQRT2 * sx, Math.SQRT2 * sy, 0, 0, 6.2832); g.clip();
+    if ('filter' in g) g.filter = `blur(${Math.max(4, h / 40)}px)`;
+    g.strokeStyle = 'rgba(180,147,255,.2)'; g.lineWidth = Math.max(12, h / 12); g.lineCap = 'round';
     let prev = null; g.beginPath();
     for (let l = 0; l <= 360; l += 2) { const [ra, dec] = gal2eq(l, 0), p = P(ra, dec); if (prev && Math.abs(p[0] - prev[0]) > w / 3) g.moveTo(...p); else if (prev) g.lineTo(...p); else g.moveTo(...p); prev = p; }
-    g.stroke(); g.lineCap = 'butt';
-    pts = [];
+    g.stroke(); g.lineCap = 'butt'; if ('filter' in g) g.filter = 'none'; g.restore();
+    pts = []; const ds = w < 600 ? 1.8 : 2.4;
     for (const h of S.hosts.values()) {
       if (h.ra == null) continue; const m = methodOf(h); if (filt.has(m)) continue;
       const [x, y] = P(h.ra, h.dec); pts.push({ x, y, h });
-      g.fillStyle = MCOL[m] || C.mut; g.globalAlpha = m === 'Transit' ? 0.75 : 0.9; g.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
+      g.fillStyle = MCOL[m] || C.mut; g.globalAlpha = m === 'Transit' ? 0.75 : 0.9; g.fillRect(x - ds / 2, y - ds / 2, ds, ds);
     }
-    g.globalAlpha = 1; g.font = '600 12.5px Inter,system-ui,sans-serif'; g.fillStyle = 'rgba(234,246,255,.82)'; g.textAlign = 'left'; g.textBaseline = 'middle';
-    const lab = (txt, x, y) => { const tw = g.measureText(txt).width, W = c.clientWidth || c.width; g.fillText(txt, clamp(x, 4, W - tw - 4), y); };
+    g.globalAlpha = 1; g.font = '600 15px "Barlow Condensed",Inter,system-ui,sans-serif'; g.fillStyle = 'rgba(234,246,255,.9)'; g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.strokeStyle = 'rgba(2,6,15,.85)'; g.lineWidth = 4; g.lineJoin = 'round';
+    const lab = (txt, x, y) => { const tw = g.measureText(txt).width, xx = clamp(x, 4, w - tw - 4); g.strokeText(txt, xx, y); g.fillText(txt, xx, y); };
     const kf = P(290.67, 44.5); lab('Kepler field', kf[0] + 16, kf[1] - 10);
     const gc = P(266.4, -28.9); g.fillStyle = 'rgba(200,180,255,.9)'; lab('Milky Way centre', gc[0] + 12, gc[1] + 16);
     base = g.getImageData(0, 0, c.width, c.height);
@@ -1660,9 +1926,10 @@ const sky2 = (() => {
       const [x, y] = S.skyP(mark.ra, mark.dec), k = reduceMotion ? 0.5 : (t / 1400) % 1;
       g.strokeStyle = `rgba(255,255,255,${1 - k})`; g.lineWidth = 2; g.beginPath(); g.arc(x, y, 6 + k * 18, 0, 6.2832); g.stroke();
       g.fillStyle = '#fff'; g.shadowColor = C.cy; g.shadowBlur = 14; g.beginPath(); g.arc(x, y, 4.5, 0, 6.2832); g.fill(); g.shadowBlur = 0;
-      g.font = '700 14px "Exo 2",Inter,system-ui,sans-serif'; g.textAlign = x > W * 0.7 ? 'right' : 'left'; g.textBaseline = 'middle'; g.fillStyle = C.ink;
-      g.fillText(mark.name, x + (x > W * 0.7 ? -14 : 14), y - 14);
+      g.font = '700 17px "Barlow Condensed",Inter,system-ui,sans-serif'; g.textAlign = x > W * 0.7 ? 'right' : 'left'; g.textBaseline = 'middle'; g.fillStyle = C.ink;
+      g.strokeStyle = 'rgba(2,6,15,.85)'; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeText(mark.name, x + (x > W * 0.7 ? -14 : 14), y - 14); g.fillText(mark.name, x + (x > W * 0.7 ? -14 : 14), y - 14);
     }
+    if (peek && S.skyP) { const [x, y] = S.skyP(peek.ra, peek.dec); g.strokeStyle = C.amb; g.lineWidth = 2; g.setLineDash([3, 3]); g.beginPath(); g.arc(x, y, 9, 0, 6.2832); g.stroke(); g.setLineDash([]); }
   }
   function keys() {
     const cnt = {}; for (const h of S.hosts.values()) { const m = methodOf(h); cnt[m] = (cnt[m] || 0) + 1; }
@@ -1672,15 +1939,23 @@ const sky2 = (() => {
   c.addEventListener('click', ev => {
     const r = c.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
     let best = null, bd = 18 ** 2; for (const p of pts) { const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < bd) { bd = d; best = p; } }
-    if (best) { go(best.h.slug); $('#dossier').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' }); }
+    if (!best) return;
+    if (touch.matches && peek !== best.h) { // first tap on a phone: preview, second tap or the button opens it
+      peek = best.h; const h = best.h;
+      $('#skyhint').innerHTML = `${esc(h.name)} · ${h.planets.length} planet${h.planets.length > 1 ? 's' : ''} <button class="btn sm" type="button" id="skyopen">Open →</button>`;
+      $('#skyopen').onclick = () => { peek = null; go(h.slug); $('#dossier').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' }); };
+      return;
+    }
+    peek = null; go(best.h.slug); $('#dossier').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' });
   });
   c.addEventListener('pointermove', ev => {
     const r = c.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
     let best = null, bd = 14 ** 2; for (const p of pts) { const d = (p.x - x) ** 2 + (p.y - y) ** 2; if (d < bd) { bd = d; best = p; } }
+    if (touch.matches) return;
     $('#skyhint').textContent = best ? `${best.h.name} · ${best.h.planets.length} planet${best.h.planets.length > 1 ? 's' : ''}${best.h.d ? ' · ' + fmt(best.h.d * 3.26156) + ' ly' : ''}` : 'Each dot is a star with planets';
   });
   new IntersectionObserver(es => { visible = es[0].isIntersecting; }).observe(c);
-  const ro = new ResizeObserver(() => { if (S.hosts.size) { build(); draw(performance.now()); } }); ro.observe(c);
+  watchCanvas(c, () => { if (S.hosts.size) { build(); draw(performance.now()); } });
   anims.add(draw);
   return { init() { keys(); build(); }, mark(t) { mark = t; } };
 })();
@@ -1712,7 +1987,7 @@ const timeline = (() => {
   }
   const read = ev => { const r = c.getBoundingClientRect(), x = ev.clientX - r.left; const b = bars.find(b => x >= b.x0 && x < b.x1); if (b) $('#tlread').textContent = `${b.yr.y}: ${fmt(b.yr.n)} planets` + (b.yr.m.Transit ? ` (${fmt(b.yr.m.Transit)} by transit)` : ''); };
   c.addEventListener('pointermove', read); c.addEventListener('click', read);
-  const ro = new ResizeObserver(draw); ro.observe(c);
+  watchCanvas(c, draw);
   function note() {
     const k = (y) => years.find(v => v.y === y)?.n || 0, el = $('#tlnote'); if (!el) return;
     el.textContent = k(2014) > 500 && k(2016) > 1000
@@ -1729,7 +2004,13 @@ function renderNewest() {
 $('#newest').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) { go(b.dataset.s); $('#dossier').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth' }); } });
 
 // redraw charts when their boxes change size
-{ const ro = new ResizeObserver(() => { drawLC(); if (S.sel) drawZoom(); drawFold(); if (S.bls) drawBLS(S.bls.periods, S.bls.sde_all, S.bls.periods.length, S.bls.periods.indexOf(S.bls.P)); }); ro.observe(cv); ro.observe($('#fc')); }
+watchCanvas(cv, drawLC); watchCanvas(sigC, drawLC); watchCanvas($('#fc'), drawFold);
+watchCanvas($('#zc'), () => { if (S.sel) drawZoom(); });
+watchCanvas($('#bc'), () => { if (S.bls) drawBLS(S.bls.periods, S.bls.sde_all, S.bls.periods.length, S.bls.periods.indexOf(S.bls.P)); else blsIdle(); });
+{ // keep anchored scrolling clear of the sticky header, whatever its height
+  const hd = document.querySelector('header'), fit = () => { document.documentElement.style.scrollPaddingTop = (getComputedStyle(hd).position === 'sticky' ? hd.offsetHeight + 14 : 14) + 'px'; };
+  new ResizeObserver(fit).observe(hd); addEventListener('resize', fit);
+}
 
 { // a shorter search prompt when the box is narrow
   const q = $('#q'), full = q.placeholder, fit = () => { q.placeholder = q.clientWidth < 560 ? 'Search any star or planet…' : full; };
@@ -1747,6 +2028,9 @@ window.ExoHunter = { get state() { return S; }, go, threshold }; // for curious 
   try { const v = localStorage.getItem('exo.sens'); if (v != null && isFinite(+v)) { S.sens = +v; sensEl.value = v; } } catch { }
   renderTally();
   const bar = $('#bootbar'), msg = $('#bootmsg');
+  const ixP = fetchJSON('data/curves/index.json').catch(e => (console.warn('no saved curves', e), null));
+  const first = decodeURIComponent(location.hash.slice(1)).toLowerCase() || 'hd-209458';
+  if (['hd-209458', 'algol', 'trappist-1', 'kepler-16', 'wasp-12', 'kepler-22', 'boyajians-star'].includes(first)) S.prefetch = { id: first, p: fetchJSON(`data/curves/${first}.json`).catch(() => null) };
   let cat;
   try {
     cat = await fetchJSON('data/catalog.json', { onProgress: (got, tot) => { bar.style.width = (tot && got <= tot ? 100 * got / tot : Math.min(95, got / 2.2e4)).toFixed(0) + '%'; msg.textContent = `Downloading the NASA Exoplanet Archive catalog… ${MB(got)}`; } });
@@ -1754,9 +2038,15 @@ window.ExoHunter = { get state() { return S; }, go, threshold }; // for curious 
     msg.innerHTML = `Couldn't load <b>data/catalog.json</b> (${esc(e.message)}). Serve this folder from a web server (GitHub Pages works) rather than opening the file directly.`;
     return;
   }
-  bar.style.width = '100%';
+  bar.style.width = '100%'; msg.textContent = 'Reading the catalog…';
+  await sleep(0);
   ingest(cat);
-  try { const ix = await fetchJSON('data/curves/index.json'); for (const c of ix.curves) { S.curves.set(c.id, c); if (c.kind === 'fa') S.fa.set(c.id, { kind: 'fa', id: c.id, slug: c.id, name: c.name, label: c.label, fa: c.fa, blurb: c.blurb, aka: c.aka, star: c.star, spark: c.spark, tic: c.star?.tic, kic: c.star?.kic, ra: c.star?.ra, dec: c.star?.dec, d: c.star?.dist, V: c.star?.V, spt: c.star?.spt, planets: [] }); } } catch (e) { console.warn('no saved curves', e); }
+  const ix = await ixP;
+  if (ix) for (const c of ix.curves) { S.curves.set(c.id, c); if (c.kind === 'fa') S.fa.set(c.id, { kind: 'fa', id: c.id, slug: c.id, name: c.name, label: c.label, fa: c.fa, blurb: c.blurb, aka: c.aka, star: c.star, spark: c.spark, tic: c.star?.tic, kic: c.star?.kic, ra: c.star?.ra, dec: c.star?.dec, d: c.star?.dist, V: c.star?.V, spt: c.star?.spt, planets: [] }); }
+  { // false alarms that NASA lists as planet hosts (KIC 5095269 is Kepler-1660, with a planet that never transits)
+    const byKic = new Map(), byTic = new Map(); for (const h of S.hosts.values()) { if (h.kic) byKic.set(h.kic, h); if (h.tic) byTic.set(h.tic, h); }
+    for (const f of S.fa.values()) { const h = (f.kic && byKic.get(f.kic)) || (f.tic && byTic.get(f.tic)); if (h) { f.host = h; f.planets = h.planets; f.cb = h.cb; for (const k of ['Rs', 'Ms', 'Ts', 'Tm']) f[k] ??= h[k]; } }
+  }
   buildIndex();
   const gen = new Date(cat.generated);
   $('#npl').textContent = fmt(S.planets.length); $('#nst').textContent = fmt(S.hosts.size);
@@ -1764,10 +2054,11 @@ window.ExoHunter = { get state() { return S; }, go, threshold }; // for curious 
   $('#exph').textContent = `Every known exoplanet: ${fmt(S.planets.length)} and counting`;
   $('#expp').textContent = `From the NASA Exoplanet Archive, synced ${gen.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' })} at ${gen.toISOString().slice(11, 16)} UTC. Tap the map to jump to the nearest planet host.`;
   $('#foot').textContent = `Catalog: ${fmt(S.planets.length)} confirmed planets around ${fmt(S.hosts.size)} stars; ${fmt(Object.keys(cat.tess.hosts).length)} hosts have TESS 2-minute light curves.`;
-  renderPicks(); renderGallery(); sky2.init(); timeline.init(); renderNewest();
-  for (const f of S.fa.values()) if (f.tic && !f.sectors) f.sectors = null;
+  renderPicks();
   checkLink();
-  await route();
-  $('#boot').classList.add('done'); setTimeout(() => $('#boot').remove(), 700);
+  route(); // the chart has its own loading overlay, so the splash can go now
+  bootDone();
+  const idle = f => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f, 200));
+  idle(() => { renderGallery(); renderNewest(); idle(() => { sky2.init(); idle(() => timeline.init()); }); });
 })();
 }

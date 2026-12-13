@@ -32,7 +32,7 @@ CURVES = os.path.join(DATA, "curves")
 TAP = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 MAST = "https://mast.stsci.edu/api/v0/invoke"
 S3 = "https://stpubdata.s3.amazonaws.com"
-SESAME = "https://cds.unistra.fr/cgi-bin/nph-sesame/-oxpI/S?"
+SESAME = "https://cds.unistra.fr/cgi-bin/nph-sesame/-oxpIF/S?"
 HDRS = {"User-Agent": "ExoHunter-data-builder/1.0 (+static site; public data)"}
 
 TESS_OFF, KEP_OFF = 2457000.0, 2454833.0
@@ -384,10 +384,10 @@ FEATURED = [
 FALSE_ALARMS = [
     {"id": "algol", "name": "Algol", "q": "Algol", "aka": ["Beta Persei", "bet Per", "HD 19356", "HIP 14576", "Demon Star"],
      "kind": "eb", "label": "Eclipsing binary",
-     "blurb": "The 'Demon Star'. Every 2.87 days its dim companion star passes in front of it and the system fades by a third. Far too deep to be a planet."},
+     "blurb": "The 'Demon Star'. Every 2.87 days its dim companion star passes in front of it, and to the eye the system drops to about a third of its usual brightness (TESS's redder light sees shallower dips). Far too deep to be a planet."},
     {"id": "beta-lyrae", "name": "Beta Lyrae", "q": "Beta Lyrae", "aka": ["Sheliak", "bet Lyr", "HD 174638"],
-     "kind": "eb", "label": "Contact binary",
-     "blurb": "Two stars so close they are pulling gas off each other. The brightness never stops changing, and the two alternating dips have different depths: an eclipsing-binary giveaway."},
+     "kind": "eb", "label": "Semi-detached binary",
+     "blurb": "Two stars so close that one is pulling gas off the other. The brightness never stops changing, and the two alternating dips have different depths: an eclipsing-binary giveaway. It is so bright that it saturates TESS's camera, so its light curve is a little rough."},
     {"id": "rr-lyrae", "name": "RR Lyrae", "q": "RR Lyrae", "aka": ["RR Lyr", "HD 182989"],
      "kind": "puls", "label": "Pulsating star",
      "blurb": "This star swells and shrinks every 13.6 hours. The brightness rises sharply and fades slowly, a saw-tooth that no planet could cause."},
@@ -396,7 +396,7 @@ FALSE_ALARMS = [
      "blurb": "Kepler caught it fading by up to 22% at irregular times. The dips never repeat on a schedule, so it isn't an orbiting planet. Dust is the leading explanation."},
     {"id": "kic-5095269", "name": "KIC 5095269", "q": "KIC 5095269", "aka": [],
      "kind": "eb", "label": "Eclipsing binary",
-     "blurb": "Two stars eclipse every 18.6 days. These deep, sharp, perfectly regular dips come from stars, not planets."},
+     "blurb": "Also called Kepler-1660. Two stars eclipse each other every 18.6 days: deep, sharp, perfectly regular dips that come from stars, not planets. A giant planet does circle both stars, but it never passes in front of them. It was found from the tiny delays it causes in these eclipses."},
     {"id": "kic-10544976", "name": "KIC 10544976", "q": "KIC 10544976", "aka": [],
      "kind": "eb", "label": "Eclipsing binary with a white dwarf",
      "blurb": "A red dwarf and a white dwarf orbit each other in under 10 hours. Kepler sees deep, short eclipses that are far too large to be a planet."},
