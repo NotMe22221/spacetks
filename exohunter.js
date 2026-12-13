@@ -681,8 +681,8 @@ function yRange(A, x0, x1) {
 }
 function drawLC() {
   const { g, w, h } = canvas2d(cv); const A = S.A;
-  if (!A || !S.view) return;
-  const pw = w - M.l - M.r, ph = h - M.t - M.b, { x0, x1 } = S.view;
+  if (!A || !S.view) { drawSig(); return; }
+  const pw = w - M.l - M.r, ph = h - M.t - M.b, { x0, x1 } = S.view, rv = S.reveal ?? 1, xr = M.l + pw * rv;
   const [y0, y1] = S.yr = yRange(A, x0, x1);
   const X = t => M.l + (t - x0) / (x1 - x0) * pw, Y = v => M.t + (1 - (v - y0) / (y1 - y0)) * ph;
   S.X = X; S.Xi = px => x0 + (px - M.l) / pw * (x1 - x0);
@@ -702,7 +702,7 @@ function drawLC() {
   }
   g.fillStyle = C.mut; g.textAlign = 'right'; g.fillText('days', w - M.r, h - M.b + 20);
   g.save(); g.translate(11, M.t + ph / 2); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('brightness change', 0, 0); g.restore();
-  g.save(); g.beginPath(); g.rect(M.l, M.t - 20, pw, ph + 20); g.clip();
+  g.save(); g.beginPath(); g.rect(M.l, M.t - 20, pw * rv, ph + 20); g.clip();
   // flagged dip bands
   const thr = threshold(), fl = A.ev.filter(e => e.snr >= thr || e === S.sel);
   S.bands = [];
@@ -744,7 +744,7 @@ function drawLC() {
   for (const k of A.known) {
     const dim = S.hiPlanet && S.hiPlanet !== k.p;
     for (const x of k.times) {
-      const px = X(x.tc); if (px < M.l || px > w - M.r) continue;
+      const px = X(x.tc); if (px < M.l || px > w - M.r || px > xr) continue;
       const y = h - M.b - 2; g.globalAlpha = dim ? 0.25 : 1;
       g.fillStyle = k.col; g.beginPath(); g.moveTo(px, y - 9); g.lineTo(px - 5.5, y); g.lineTo(px + 5.5, y); g.closePath();
       if (x.cov) g.fill(); else { g.strokeStyle = k.col; g.lineWidth = 1.2; g.stroke(); }
@@ -752,6 +752,85 @@ function drawLC() {
       g.globalAlpha = 1;
     }
   }
+  if (rv < 1) scanLine(g, xr, 0, h);
+  drawSig();
+}
+function scanLine(g, x, y0, y1) { // the bright sweep that reveals freshly downloaded data
+  const gr = g.createLinearGradient(x - 70, 0, x, 0); gr.addColorStop(0, 'rgba(0,229,255,0)'); gr.addColorStop(1, 'rgba(0,229,255,.16)');
+  g.fillStyle = gr; g.fillRect(x - 70, y0, 70, y1 - y0);
+  g.fillStyle = '#dffcff'; g.shadowColor = C.cy; g.shadowBlur = 16; g.fillRect(x - 1, y0, 2, y1 - y0); g.shadowBlur = 0;
+}
+function scanIn() {
+  if (reduceMotion) { S.reveal = 1; return; }
+  const id = S.scanId = (S.scanId || 0) + 1, t0 = performance.now(), d = 1150;
+  S.reveal = 0;
+  const step = t => { if (id !== S.scanId) return; const k = Math.min(1, (t - t0) / d); S.reveal = k >= 1 ? 1 : 1 - (1 - k) ** 2.2; drawLC(); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+
+// ------------------------------------------------------------------ dip-strength strip with a draggable threshold line
+const sigC = $('#sig'), SG = { t: 8, b: 8, lo: Math.log10(2.2) };
+function sigMax(A) { if (!A.bmax) { let m = 0; for (let i = 0; i < A.n; i++) if (A.best[i] > m) m = A.best[i]; A.bmax = clamp(m * 1.3, 18, 30); } return A.bmax; }
+function sigScale(h, A) {
+  const hi = Math.log10(sigMax(A)), ph = h - SG.t - SG.b;
+  return { Y: v => SG.t + (1 - (Math.log10(clamp(v, 2.2, 1e4)) - SG.lo) / (hi - SG.lo)) * ph, V: y => 10 ** (SG.lo + (1 - (y - SG.t) / ph) * (hi - SG.lo)) };
+}
+function drawSig() {
+  const { g, w, h } = canvas2d(sigC), A = S.A, hd = $('#sigh');
+  if (!A || !S.view) { hd.hidden = true; return; }
+  const pw = w - M.l - M.r, { x0, x1 } = S.view, { Y } = sigScale(h, A), thr = threshold(), rv = S.reveal ?? 1, yt = Y(thr), base = h - SG.b;
+  const X = t => M.l + (t - x0) / (x1 - x0) * pw;
+  g.font = '11.5px Inter,system-ui,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (const v of [3, 10, 30]) {
+    if (v > sigMax(A)) break; const y = Math.round(Y(v)) + 0.5;
+    g.strokeStyle = 'rgba(0,229,255,.08)'; g.beginPath(); g.moveTo(M.l, y); g.lineTo(w - M.r, y); g.stroke();
+    if (Math.abs(y - yt) > 15) { g.fillStyle = C.mut; g.fillText(v + 'σ', M.l - 8, y); }
+  }
+  // strongest box-search signal in each pixel column, broken at gaps in the data
+  let [a, b] = idxRange(A.t, x0, x1); a = Math.max(0, a - 1); b = Math.min(A.n, b + 1);
+  const pts = [], k = pw / (x1 - x0), gap = Math.max(5 * A.cad, 0.04); let lastC = null;
+  for (let i = a; i < b; i++) {
+    const c = Math.floor((A.t[i] - x0) * k);
+    if (c === lastC) { const p = pts[pts.length - 1]; if (A.best[i] > p.v) p.v = A.best[i]; p.t1 = A.t[i]; continue; }
+    pts.push({ x: X(A.t[i]), v: A.best[i], t0: A.t[i], t1: A.t[i] }); lastC = c;
+  }
+  const area = new Path2D(), top = new Path2D();
+  for (let j = 0; j < pts.length; j++) {
+    const p = pts[j], y = Y(Math.max(p.v, 2.2)), brk = !j || p.t0 - pts[j - 1].t1 > gap;
+    if (brk) { if (j) { area.lineTo(pts[j - 1].x, base); area.closePath(); } area.moveTo(p.x, base); top.moveTo(p.x, y); } else top.lineTo(p.x, y);
+    area.lineTo(p.x, y);
+  }
+  if (pts.length) { area.lineTo(pts[pts.length - 1].x, base); area.closePath(); }
+  g.save(); g.beginPath(); g.rect(M.l, 0, pw * rv, h); g.clip();
+  const grd = g.createLinearGradient(0, SG.t, 0, base); grd.addColorStop(0, 'rgba(0,229,255,.42)'); grd.addColorStop(1, 'rgba(0,229,255,.03)');
+  g.fillStyle = grd; g.fill(area); g.strokeStyle = 'rgba(0,229,255,.6)'; g.lineWidth = 1; g.stroke(top);
+  g.save(); g.beginPath(); g.rect(M.l, 0, pw, yt); g.clip(); // whatever pokes above the line gets flagged
+  g.fillStyle = 'rgba(205,252,255,.95)'; g.shadowColor = C.cy; g.shadowBlur = 12; g.fill(area); g.restore();
+  for (const e of A.ev) {
+    if (!(e.snr >= thr || e === S.sel) || e.tc < x0 || e.tc > x1) continue;
+    const x = X(e.tc), y = Math.max(SG.t, Y(e.snr));
+    g.fillStyle = e.v.color; g.shadowColor = e.v.color; g.shadowBlur = 8; g.beginPath(); g.arc(x, y, 3.6, 0, 6.2832); g.fill(); g.shadowBlur = 0;
+    if (e === S.sel) { g.strokeStyle = e.v.color; g.lineWidth = 1.6; g.beginPath(); g.arc(x, y, 7.5, 0, 6.2832); g.stroke(); }
+  }
+  g.restore();
+  g.strokeStyle = C.cy; g.lineWidth = 1.6; g.setLineDash([7, 5]); g.shadowColor = C.cy; g.shadowBlur = 10;
+  g.beginPath(); g.moveTo(M.l, Math.round(yt) + 0.5); g.lineTo(w - M.r, Math.round(yt) + 0.5); g.stroke(); g.setLineDash([]); g.shadowBlur = 0;
+  if (rv < 1) scanLine(g, M.l + pw * rv, 0, h);
+  const cap = pw > 560 ? 'Dip strength: drag the line to set your threshold' : 'Dip strength: drag the line';
+  g.font = '12px Inter,system-ui,sans-serif'; g.textAlign = 'right'; g.textBaseline = 'top';
+  const tw = g.measureText(cap).width; g.fillStyle = 'rgba(2,10,22,.75)'; g.fillRect(w - M.r - tw - 12, 3, tw + 10, 18);
+  g.fillStyle = C.dim; g.fillText(cap, w - M.r - 7, 6);
+  hd.hidden = false; hd.style.top = yt + 'px'; $('#sighv').textContent = sig(thr, 2) + 'σ';
+}
+{
+  const hd = $('#sigh'); let drag = false, pend = 0, raf = 0;
+  const toSens = cy => { const r = sigC.getBoundingClientRect(), thr = clamp(sigScale(r.height, S.A).V(cy - r.top), 3, 15); return 100 * Math.log(thr / 15) / Math.log(3 / 15); };
+  const apply = v => { pend = v; if (!raf) raf = requestAnimationFrame(() => { raf = 0; setSens(pend); }); };
+  hd.addEventListener('pointerdown', ev => { if (!S.A) return; drag = true; hd.classList.add('drag'); try { hd.setPointerCapture(ev.pointerId); } catch { } ev.preventDefault(); });
+  hd.addEventListener('pointermove', ev => { if (drag && S.A) apply(toSens(ev.clientY)); });
+  const end = () => { drag = false; hd.classList.remove('drag'); };
+  hd.addEventListener('pointerup', end); hd.addEventListener('pointercancel', end);
+  sigC.addEventListener('click', ev => { if (S.A) setSens(toSens(ev.clientY)); });
 }
 function setView(x0, x1) {
   const A = S.A; if (!A) return;
@@ -811,18 +890,39 @@ function pickAt(px) {
 }
 
 // ------------------------------------------------------------------ light-curve panel UI
+function countTo(el, n) { // readout numbers roll to their new value
+  const from = +el.dataset.n || 0; el.dataset.n = n;
+  cancelAnimationFrame(el._raf);
+  if (reduceMotion || from === n) { el.textContent = fmt(n); return; }
+  const t0 = performance.now(), d = 520;
+  const step = t => { const k = Math.min(1, (t - t0) / d), q = 1 - (1 - k) ** 3; el.textContent = fmt(Math.round(from + (n - from) * q)); if (k < 1) el._raf = requestAnimationFrame(step); };
+  el._raf = requestAnimationFrame(step);
+}
+const TILES = [['fl', 'dips flagged', '', C.ink], ['k', 'planet transits', 'k', C.cy], ['u', 'unexplained', 'u', C.amb], ['x', 'false alarms', 'x', C.red]];
 function renderTally() {
-  const thr = threshold(), A = S.A;
-  const pctv = S.sens; $('#sens').style.setProperty('--pct', pctv + '%');
-  $('#sensval').innerHTML = `${sig(thr, 2)}σ<small>threshold</small>`;
-  if (!A) { $('#tally').innerHTML = ''; return; }
+  const thr = threshold(), A = S.A, box = $('#tally');
+  sensEl.style.setProperty('--pct', S.sens + '%');
+  $('#sensval').innerHTML = `${sig(thr, 2)}<small>σ</small>`;
+  if (!A) { box.innerHTML = '<p class="hint tempty">The readouts fill in once a light curve loads.</p>'; box.dataset.built = ''; return; }
+  if (!box.dataset.built) {
+    box.innerHTML = `<div class="tiles">${TILES.map(([k, l, c, col]) => `<div class="tile ${c}" data-t="${k}"><b data-n="0">0</b><span><i class="dot" style="--c:${col}"></i><em style="font-style:normal">${l}</em></span></div>`).join('')}</div>` +
+      `<div class="caught" hidden><div class="ct"><span>Caught</span><b></b><span>NASA-predicted transits</span></div><div class="bar"><i></i></div></div><div class="tnote"></div>`;
+    box.dataset.built = '1';
+  }
   const fl = flagged(), k = fl.filter(e => e.v.cls === 'k').length, u = fl.filter(e => e.v.cls === 'u').length, x = fl.length - k - u;
   const pred = A.known.reduce((s, q) => s + q.times.filter(z => z.cov).length, 0);
   const caught = new Set(fl.filter(e => e.v.match).map(e => e.v.match.k.p.n + e.v.match.x.tc.toFixed(3))).size;
-  $('#tally').innerHTML = `<span><b>${fl.length}</b> dip${fl.length === 1 ? '' : 's'} flagged</span>` +
-    (A.known.length ? `<span><i class="dot k" style="--c:${C.cy}"></i> <b>${k}</b> known-planet transits</span>` : '') +
-    `<span><i class="dot u" style="--c:${C.amb}"></i> <b>${u}</b> unexplained</span><span><i class="dot x" style="--c:${C.red}"></i> <b>${x}</b> false alarms &amp; noise</span>` +
-    (pred ? `<span>caught <b>${caught}</b> of ${pred} predicted transits</span>` : '') + shallowNote(caught, pred);
+  const tile = t => box.querySelector(`[data-t=${t}]`);
+  countTo(tile('fl').querySelector('b'), fl.length); countTo(tile('k').querySelector('b'), k); countTo(tile('u').querySelector('b'), u); countTo(tile('x').querySelector('b'), x);
+  const lab = (t, one, many, n) => { tile(t).querySelector('em').textContent = n === 1 ? one : many; };
+  lab('fl', 'dip flagged', 'dips flagged', fl.length); lab('k', 'planet transit', 'planet transits', k); lab('u', 'unexplained', 'unexplained', u); lab('x', 'false alarm', 'false alarms', x);
+  tile('fl').title = 'Dips deeper than your threshold'; tile('k').title = 'Dips that line up with a NASA-predicted transit of a known planet';
+  tile('u').title = 'Dips with no known cause: candidates worth a closer look'; tile('x').title = 'Dips that fail the vetting checks: eclipsing stars, star variability, or noise';
+  tile('k').classList.toggle('off', !A.known.length);
+  if (!A.known.length) tile('k').querySelector('em').textContent = 'no known planets';
+  const cb = box.querySelector('.caught'); cb.hidden = !pred;
+  if (pred) { cb.querySelector('b').textContent = `${caught} of ${pred}`; cb.querySelector('.bar i').style.width = (100 * caught / pred).toFixed(1) + '%'; }
+  box.querySelector('.tnote').innerHTML = shallowNote(caught, pred);
 }
 function expSNR(k, A) { const D = k.D ? k.D / 24 : 0.1; return (k.dep || 0) / (A.s1 / Math.sqrt(Math.max(1, D / A.cad))); }
 const stackSNR = (k, A) => expSNR(k, A) * Math.sqrt(Math.max(1, k.times.filter(z => z.cov).length));
@@ -834,16 +934,16 @@ function shallowNote(caught, pred) {
   if (x >= thr) return '';
   const nb = best.times.filter(z => z.cov).length, st = x * Math.sqrt(nb);
   const drift = best.shift ? ` Its transits also come ${shiftTxt(best)} than NASA's timetable predicts (small period errors add up over the years), so ExoHunter re-centred them.` : '';
-  return `<span class="tnote">${caught ? 'The others are' : 'They are'} lost in the noise one at a time: each transit of ${esc(best.p.n)} stands only about ${sig(Math.max(x, 0.1), 2)}σ out in this data, ${x > 0.75 * thr ? 'just under' : 'well below'} your ${sig(thr, 2)}σ threshold. ${nb > 1 ? (st >= 6 ? `Stack ${nb === 2 ? 'both' : `all ${nb}`} in the fold panel below to add them up.` : `Even ${nb === 2 ? 'both' : `all ${nb}`} stacked add up to only about ${sig(st, 2)}σ: this telescope can barely see them.`) : 'Stacking many orbits is how planets this small are found.'}${drift}</span>`;
+  return `${caught ? 'The others are' : 'They are'} lost in the noise one at a time: each transit of ${esc(best.p.n)} stands only about ${sig(Math.max(x, 0.1), 2)}σ out in this data, ${x > 0.75 * thr ? 'just under' : 'well below'} your ${sig(thr, 2)}σ threshold. ${nb > 1 ? (st >= 6 ? `Stack ${nb === 2 ? 'both' : `all ${nb}`} in the fold panel below to add them up.` : `Even ${nb === 2 ? 'both' : `all ${nb}`} stacked add up to only about ${sig(st, 2)}σ: this telescope can barely see them.`) : 'Stacking many orbits is how planets this small are found.'}${drift}`;
 }
 function renderDipChips() {
   const fl = flagged(), box = $('#dips');
   if (!S.A) { box.innerHTML = ''; return; }
   if (!fl.length) {
     const tg = S.target, nm = esc(tg.name);
-    const why = tg.kind === 'fa' ? ({ puls: `${nm}'s ups and downs are the star itself pulsing: smooth swells, not dips. Switch to <b>Raw</b> to see its rhythm, or slide sensitivity right to see what a careless dip-finder would flag.`, odd: `${nm} wasn't fading during this stretch. Pick another observation above.`, spots: `${nm}'s wiggles are starspots rotating into view, not dips.` }[tg.fa] || '')
+    const why = tg.kind === 'fa' ? ({ puls: `${nm}'s ups and downs are the star itself pulsing: smooth swells, not dips. Switch to <b>Raw</b> to see its rhythm, or drag the threshold line down to see what a careless dip-finder would flag.`, odd: `${nm} wasn't fading during this stretch. Pick another observation above.`, spots: `${nm}'s wiggles are starspots rotating into view, not dips.` }[tg.fa] || '')
       : S.A.known.some(k => k.times.some(z => z.cov)) ? '' : tg.kind === 'host' ? `No transit of ${nm}'s planet${(tg.planets || []).length > 1 ? 's' : ''} was due during this observation.` : `Nothing is passing in front of ${nm} that we can see: a star without dips is the usual answer.`;
-    box.innerHTML = `<span class="hint" style="padding:8px 2px">No dips pass ${sig(threshold(), 2)}σ. ${why || 'Slide sensitivity to the right to flag fainter dips.'}</span>`; return;
+    box.innerHTML = `<span class="hint" style="padding:8px 2px">No dips pass ${sig(threshold(), 2)}σ. ${why || 'Drag the threshold line in the dip-strength strip down to flag fainter dips.'}</span>`; return;
   }
   box.innerHTML = fl.slice(0, 150).map((e, i) => `<button type="button" class="dip v-${e.v.cls}" data-i="${S.A.ev.indexOf(e)}" aria-pressed="${e === S.sel}"><b><i class="dot" style="--c:${e.v.color}"></i>Dip ${i + 1}</b><span>${sig(e.depth * 100, 2)}% · ${sig(e.dur * 24, 2)} h · ${sig(e.snr, 2)}σ${e.v.cls === 'k' ? ' · ' + esc(e.v.match.k.p.letter) : ''}</span></button>`).join('') + (fl.length > 150 ? `<span class="hint" style="padding:8px">+${fl.length - 150} more</span>` : '');
 }
@@ -854,13 +954,24 @@ function renderLegend() {
     A.known.map(k => `<span><svg width="12" height="10" aria-hidden="true"><path d="M6 0 0 10h12z" fill="${k.col}"/></svg>${esc(k.p.letter)}: NASA-predicted transit</span>`).join('') +
     (S.flat ? '' : `<span><svg width="18" height="4" aria-hidden="true"><path d="M0 2h18" stroke="${C.amb}" stroke-width="2"/></svg>slow trend removed by flattening</span>`);
 }
-function refreshAll() { renderTally(); renderDipChips(); renderLegend(); drawLC(); }
+function refreshAll() { renderTally(); renderDipChips(); renderLegend(); drawLC(); if (!S.sel) setInsp(false); }
+// the verdict card in the rail and the evidence panel open and close together
+function setInsp(on) {
+  $('#insp').hidden = !on; $('#vpanel').classList.toggle('empty', !on); if (!on) $('#inh').textContent = 'Verdict';
+  if (!on) $('#vemptytxt').innerHTML = !S.A ? (S.noLC ? 'No light curve to analyse for this star.' : 'Waiting for a light curve…')
+    : flagged().length ? 'Click a flagged dip in the chart, or one of the dip buttons under it, to get a verdict.'
+    : `No dips reach your ${sig(threshold(), 2)}σ threshold. Drag the line in the dip-strength strip down, or slide the threshold toward <b>Sensitive</b>.`;
+}
 const sensEl = $('#sens');
 sensEl.addEventListener('input', () => {
   S.sens = +sensEl.value; try { localStorage.setItem('exo.sens', S.sens); } catch { }
   if (S.A) for (const e of S.A.ev) if (e.snr >= 4) e.v = vet(e, S.A, S.target, S.lc, e.v && e.snr >= 5);
   refreshAll(); if (S.sel) renderInspector();
 });
+function setSens(v) { // used by the draggable threshold line
+  v = clamp(Math.round(v), 0, 100); if (v === S.sens) return;
+  sensEl.value = v; sensEl.dispatchEvent(new Event('input'));
+}
 $('#vflat').onclick = () => { S.flat = true; $('#vflat').setAttribute('aria-pressed', 'true'); $('#vraw').setAttribute('aria-pressed', 'false'); refreshAll(); };
 $('#vraw').onclick = () => { S.flat = false; $('#vflat').setAttribute('aria-pressed', 'false'); $('#vraw').setAttribute('aria-pressed', 'true'); refreshAll(); };
 
@@ -875,7 +986,7 @@ function srcLine() {
 function setLC(lc, keep) {
   const prevSel = keep && S.sel ? S.sel.tc : null, prevView = keep ? S.view : null;
   S.lc = lc; S.A = analyze(lc, S.target); S.sel = null; S.bls = null; S.fold = null;
-  srcLine(); overlay(null);
+  srcLine(); overlay(null); if (!keep) scanIn();
   if (prevView && prevView.x1 > lc.t[0] && prevView.x0 < lc.t[lc.t.length - 1]) setView(prevView.x0, prevView.x1); else resetView();
   refreshAll(); renderFold(); $('#foldp').hidden = false;
   if (prevSel != null) { const e = S.A.ev.filter(e => Math.abs(e.tc - prevSel) < Math.max(e.dur, 0.05)).sort((a, b) => b.snr - a.snr)[0]; if (e) selectDip(e); }
@@ -883,7 +994,7 @@ function setLC(lc, keep) {
   updateSrcSelect();
 }
 function autoSelect() { // open the strongest flagged dip so the inspector is never empty
-  const fl = flagged(); if (!fl.length) { $('#insp').hidden = true; return; }
+  const fl = flagged(); if (!fl.length) { setInsp(false); return; }
   const pick = fl.find(e => e.v.cls === 'k') || [...fl].sort((a, b) => b.snr - a.snr)[0];
   selectDip(pick, false, true);
 }
@@ -927,7 +1038,7 @@ async function streamSource(src, id, quiet) {
     if (id !== S.loadId) return false;
     if (!quiet) {
       if (S.lc) { overlay(null); toast(`Couldn't stream ${src.seg} from NASA MAST (${e.name === 'AbortError' ? 'timed out' : e.message}). Showing the saved copy.`); updateSrcSelect(); }
-      else { overlay(`<b>Couldn't reach NASA MAST</b><span>${esc(e.name === 'AbortError' ? 'The download timed out.' : e.message)}. Check the connection and pick the observation again. The ${S.curves.size} featured stars have saved copies that work without a connection.</span><button class="btn" type="button" id="randbtn3">Show a star with a saved copy</button>`); $('#randbtn3').onclick = () => { const l = [...S.curves.keys()]; go(l[Math.floor(Math.random() * l.length)]); }; }
+      else { S.noLC = true; setInsp(false); overlay(`<b>Couldn't reach NASA MAST</b><span>${esc(e.name === 'AbortError' ? 'The download timed out.' : e.message)}. Check the connection and pick the observation again. The ${S.curves.size} featured stars have saved copies that work without a connection.</span><button class="btn" type="button" id="randbtn3">Show a star with a saved copy</button>`); $('#randbtn3').onclick = () => { const l = [...S.curves.keys()]; go(l[Math.floor(Math.random() * l.length)]); }; }
     }
     return false;
   }
@@ -937,9 +1048,9 @@ async function streamSource(src, id, quiet) {
 function selectDip(e, scroll, silent) {
   S.sel = e; if (!e.v || (!e.v.fam && e.snr >= 5)) e.v = vet(e, S.A, S.target, S.lc, true);
   if (S.view && (e.tc < S.view.x0 || e.tc > S.view.x1)) { const w = S.view.x1 - S.view.x0; setView(e.tc - w / 2, e.tc + w / 2); }
-  refreshAll(); renderInspector();
-  const ins = $('#insp'); ins.hidden = false;
-  if (scroll && !silent) ins.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
+  refreshAll(); renderInspector(); setInsp(true);
+  const vp = $('#vpanel'), r = vp.getBoundingClientRect();
+  if (scroll && !silent && (r.top < 70 || r.bottom > innerHeight)) vp.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
   const chip = document.querySelector('.dip[aria-pressed=true]'), box = $('#dips');
   if (chip) { const l = chip.offsetLeft - box.offsetLeft; if (l < box.scrollLeft || l + chip.offsetWidth > box.scrollLeft + box.clientWidth) box.scrollTo({ left: l - 12, behavior: reduceMotion ? 'auto' : 'smooth' }); }
 }
@@ -956,10 +1067,14 @@ document.addEventListener('keydown', ev => {
 function renderInspector() {
   const e = S.sel, v = e?.v; if (!e) return;
   const fl = flagged(), n = fl.indexOf(e);
-  $('#inh').textContent = n >= 0 ? `Dip ${n + 1} of ${fl.length}` : 'Dip below your threshold';
-  $('#insub').textContent = `day ${sig(e.tc - S.A.t[0], 4)} · ${jdDate(e.tc + S.lc.toff, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })} UTC`;
-  const vr = $('#verdict'); vr.style.setProperty('--vc', v.color);
-  vr.innerHTML = `<div class="vl">${n < 0 ? `Not flagged at ${sig(threshold(), 2)}σ, but here's the analysis` : 'Verdict'}</div><div class="vt">${esc(v.title)}</div><p>${v.blurb}</p><div class="meter"><span>Planet-likeness</span><div class="bar"><i style="width:${v.score}%"></i></div><b class="num">${v.score}%</b></div>`;
+  $('#inh').textContent = n >= 0 ? `Dip ${n + 1} of ${fl.length}` : 'Unflagged dip';
+  $('#insub').textContent = `Day ${sig(e.tc - S.A.t[0], 3)} · ${jdDate(e.tc + S.lc.toff, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} UTC`;
+  const vr = $('#verdict'), same = vr._e === e, from = same ? vr._s : 0; vr._e = e; vr._s = v.score;
+  vr.style.setProperty('--vc', v.color);
+  vr.innerHTML = `<div class="vtop"><div class="gauge" role="img" aria-label="Planet-likeness ${v.score} percent"><svg viewBox="0 0 86 86" aria-hidden="true"><circle class="gt" cx="43" cy="43" r="37"/><circle class="gv" cx="43" cy="43" r="37" pathLength="100" style="stroke-dashoffset:${100 - from}"/></svg><b class="num">${v.score}<small>%</small></b></div>` +
+    `<div><div class="vl">${n < 0 ? `Below your ${sig(threshold(), 2)}σ threshold, but here's the analysis` : 'Verdict'}</div><div class="vt">${esc(v.title)}</div><div class="gl">planet-likeness score</div></div></div><p>${v.blurb}</p>`;
+  if (!same) { vr.classList.remove('rise'); void vr.offsetWidth; vr.classList.add('rise'); }
+  const gv = vr.querySelector('.gv'); gv.getBoundingClientRect(); requestAnimationFrame(() => { gv.style.strokeDashoffset = 100 - v.score; });
   const size = v.re < 25 ? sizeText(v.re) : `${sig(v.re / 109.08, 2)} × Sun`;
   $('#dfacts').innerHTML = `<div><dt>Depth</dt><dd>${sig(v.depth * 100, 2)}%</dd></div><div><dt>Lasts</dt><dd>${sig(v.durH, 2)} h</dd></div><div><dt>Strength</dt><dd>${sig(e.snr, 3)}σ</dd></div>`;
   const li = (arr, cls) => arr.map(s => `<li${cls ? ` class="${cls}"` : ''}>${s}</li>`).join('');
@@ -1089,7 +1204,8 @@ function drawFold() {
   if (F.whole) { g.fillStyle = C.dim; g.textBaseline = 'bottom'; g.fillText('a dip out here at the edges = secondary eclipse = binary star', w / 2, T + 16); }
   g.fillStyle = C.dim; g.textAlign = 'left'; g.textBaseline = 'top';
   const kk = A.known.find(k => k.p.n === F.id);
-  g.fillText(`${fmt(Math.round((A.t[A.n - 1] - A.t[0]) / P))} orbits stacked${kk?.shift ? ` · re-timed ${kk.shift > 0 ? '+' : '−'}${sig(Math.abs(kk.shift * 24), 2)} h for drift` : ''}`, L + 8, T + 4);
+  const nOrb = kk ? kk.times.filter(z => z.cov).length : Math.max(1, Math.round((A.t[A.n - 1] - A.t[0]) / P));
+  g.fillText(`${nOrb > 1 ? fmt(nOrb) + ' orbits stacked' : nOrb === 1 ? 'one transit: nothing to stack yet' : 'no transit in this data'}${kk?.shift ? ` · re-timed ${kk.shift > 0 ? '+' : '−'}${sig(Math.abs(kk.shift * 24), 2)} h for drift` : ''}`, L + 8, T + 4);
 }
 $('#blsgo').onclick = () => runBLS();
 async function runBLS() {
@@ -1236,11 +1352,13 @@ function renderDossier(tg) {
   else if (tg.kind === 'fa') { k.className = 'kind fa'; k.innerHTML = `<i class="dot"></i><span>False alarm · ${esc(tg.label)}</span>`; }
   else { k.className = 'kind st'; k.innerHTML = `<i class="dot"></i><span>Star · no known planets${tg.otypeText ? ' · ' + esc(tg.otypeText) : ''}</span>`; }
   $('#tname').textContent = tg.name;
+  const hud = $('#dossier'); if (hud.dataset.t !== tg.name) { hud.dataset.t = tg.name; hud.classList.remove('swap'); void hud.offsetWidth; hud.classList.add('swap'); }
+  for (const b of document.querySelectorAll('.pick[data-s]')) b.classList.toggle('on', b.dataset.s === (tg.kind === 'fa' ? tg.id : tg.slug));
   const al = [tg.hd, tg.hip, tg.koi, tg.tic && 'TIC ' + tg.tic, tg.kic && 'KIC ' + tg.kic, tg.epic && 'EPIC ' + tg.epic, ...(tg.aka || [])].filter(x => x && x !== tg.name);
   $('#talt').textContent = [...new Set(al)].slice(0, 6).join(' · ');
   const [c1, c2] = sptColor(tg), sv = $('#starviz');
   sv.style.setProperty('--sc', c1); sv.style.setProperty('--sc2', c2);
-  const sz = clamp(36 + Math.log2(tg.Rs || 1) * 14, 22, 84); sv.querySelector('i').style.width = sv.querySelector('i').style.height = sz + 'px';
+  const sz = clamp(46 + Math.log2(tg.Rs || 1) * 13, 24, 78); sv.querySelector('i').style.width = sv.querySelector('i').style.height = sz + 'px';
   const st = tg.star || {};
   const spt = tg.spt || st.spt;
   $('#starcap').innerHTML = `${spt ? `<b>${esc(spt)}</b> star` : 'Star'}${tg.Rs ? `, ${sig(tg.Rs, 2)}× the Sun's width` : ''}${tg.Ts ? `, ${fmt(tg.Ts)} K` : ''}${tg.ra != null ? `<br><span class="num">RA ${sig(tg.ra, 5)}° · Dec ${sig(tg.dec, 4)}°</span>` : ''}`;
@@ -1335,9 +1453,9 @@ const orbit = (() => {
 // ------------------------------------------------------------------ target selection + routing
 async function selectTarget(tg) {
   const id = ++S.loadId; S.ctrl?.abort();
-  S.target = tg; S.lc = null; S.A = null; S.sel = null; S.hiPlanet = null; S.sources = []; S.bls = null; S.fold = null;
+  S.target = tg; S.lc = null; S.A = null; S.sel = null; S.hiPlanet = null; S.sources = []; S.bls = null; S.fold = null; S.noLC = false;
   document.title = `${tg.name} · ExoHunter`;
-  renderDossier(tg); refreshAll(); drawLC(); $('#insp').hidden = true; $('#foldp').hidden = true;
+  renderDossier(tg); refreshAll(); drawLC(); setInsp(false); $('#foldp').hidden = true;
   $('#blsout').innerHTML = ''; $('#blsgo').textContent = 'Search for a period (BLS)'; $('#blsgo').disabled = false; blsIdle();
   $('#srcline').innerHTML = ''; $('#srcsel').innerHTML = '<option>Finding observations…</option>';
   sky2.mark(tg);
@@ -1377,6 +1495,7 @@ async function selectTarget(tg) {
     ? `${esc(tg.name)}'s planet${tg.planets.length > 1 ? 's don’t' : ' doesn’t'} pass in front of the star from our point of view, so there are no dips to see. ${tg.planets[0].method === 'Radial Velocity' ? 'It was found by measuring the star wobble instead.' : `It was found by ${esc(tg.planets[0].method.toLowerCase())}.`}`
     : S.online === false ? 'NASA’s MAST archive can’t be reached from this browser right now, and there’s no saved copy for this star.' : 'NASA’s TESS, Kepler and K2 archives have no 2-minute or long-cadence light curve for this star.';
   overlay(`<b>No light curve for ${esc(tg.name)}</b><span>${why}</span><button class="btn" type="button" id="randbtn2">Try a random star with transits</button>`);
+  S.noLC = true; setInsp(false);
   $('#randbtn2').onclick = randomStar;
 }
 function go(hash) { if (location.hash.slice(1) === hash) route(); else location.hash = hash; }
@@ -1394,12 +1513,12 @@ $('#home').onclick = ev => { ev.preventDefault(); go('hd-209458'); window.scroll
 const OTYPE = { 'EB*': 'Eclipsing binary', 'SB*': 'Spectroscopic binary', '**': 'Double star', 'RR*': 'RR Lyrae variable', 'dS*': 'Delta Scuti pulsator', 'Ce*': 'Cepheid variable', 'cC*': 'Cepheid variable', 'V*': 'Variable star', 'BY*': 'Spotted (BY Dra) variable', 'RS*': 'RS CVn active binary', 'Ro*': 'Rotating variable', 'PM*': 'Fast-moving nearby star', 'WD*': 'White dwarf', 'LP*': 'Long-period variable', 'Mi*': 'Mira variable', 'RG*': 'Red giant', 'HB*': 'Horizontal-branch star', 's*r': 'Red supergiant', 's*b': 'Blue supergiant', 'Y*O': 'Young star', 'TT*': 'T Tauri star', 'Er*': 'Eruptive variable', 'Pl?': 'Planet candidate host', '*': 'Star', 'MS*': 'Main-sequence star', 'gD*': 'Gamma Doradus pulsator', 'El*': 'Ellipsoidal variable', 'Be*': 'Be star', 'BS*': 'Blue straggler', 'HS*': 'Hot subdwarf', 'C*': 'Carbon star', 'Em*': 'Emission-line star', 'Pe*': 'Peculiar star' };
 function clearLC() {
   S.ctrl?.abort(); S.lc = S.A = S.sel = S.bls = S.fold = null; S.sources = [];
-  refreshAll(); srcLine(); $('#insp').hidden = true; $('#foldp').hidden = true;
+  refreshAll(); srcLine(); setInsp(false); $('#foldp').hidden = true;
   $('#srcsel').innerHTML = '<option>No light curve yet</option>'; $('#srcsel').disabled = true;
 }
 async function resolveStar(q) {
   const id = ++S.loadId, nice = q.replace(/\b\w/g, c => c.toUpperCase());
-  S.target = { kind: 'star', name: nice, slug: slug(q), planets: [] }; renderDossier(S.target); clearLC();
+  S.target = { kind: 'star', name: nice, slug: slug(q), planets: [] }; S.noLC = false; renderDossier(S.target); clearLC();
   overlay(`<div class="spinner"></div><b>Looking up "${esc(q)}"</b><span>Asking the CDS Sesame / SIMBAD name resolver…</span>`);
   $('#tkind').innerHTML = '<i class="dot"></i><span>Resolving…</span>';
   let x;
@@ -1410,12 +1529,12 @@ async function resolveStar(q) {
   } catch (e) {
     if (id !== S.loadId) return;
     overlay(`<b>Couldn't look up "${esc(q)}"</b><span>The SIMBAD name service isn't reachable from here. All ${fmt(S.planets.length)} NASA-archive planets are still in the search list, and ${S.curves.size} featured stars have saved light curves that work without a connection.</span>`);
-    $('#tkind').innerHTML = '<i class="dot"></i><span>Not found</span>'; return;
+    $('#tkind').innerHTML = '<i class="dot"></i><span>Not found</span>'; S.noLC = true; setInsp(false); return;
   }
   if (id !== S.loadId) return;
   const g = tag => x.querySelector(tag)?.textContent?.trim();
   const aliases = [...x.querySelectorAll('alias')].map(a => a.textContent.trim());
-  if (!g('jradeg')) { overlay(`<b>No star called "${esc(q)}"</b><span>SIMBAD doesn't recognise that name. Try another spelling, or a catalogue number like "HD 189733" or "TIC 25155310".</span>`); $('#tkind').innerHTML = '<i class="dot"></i><span>Not found</span>'; return; }
+  if (!g('jradeg')) { overlay(`<b>No star called "${esc(q)}"</b><span>SIMBAD doesn't recognise that name. Try another spelling, or a catalogue number like "HD 189733" or "TIC 25155310".</span>`); $('#tkind').innerHTML = '<i class="dot"></i><span>Not found</span>'; S.noLC = true; setInsp(false); return; }
   const ids = new Set(aliases.map(norm)); ids.add(norm(g('oname')));
   for (const h of S.hosts.values()) if (ids.has(norm(h.name)) || (h.hd && ids.has(norm(h.hd))) || (h.hip && ids.has(norm(h.hip))) || (h.tic && ids.has('tic' + h.tic)) || (h.kic && ids.has('kic' + h.kic))) { location.replace('#' + h.slug); return; }
   for (const f of S.fa.values()) if (ids.has(norm(f.name)) || (f.star?.tic && ids.has('tic' + f.star.tic))) { location.replace('#' + f.id); return; }
@@ -1611,6 +1730,16 @@ $('#newest').addEventListener('click', ev => { const b = ev.target.closest('butt
 
 // redraw charts when their boxes change size
 { const ro = new ResizeObserver(() => { drawLC(); if (S.sel) drawZoom(); drawFold(); if (S.bls) drawBLS(S.bls.periods, S.bls.sde_all, S.bls.periods.length, S.bls.periods.indexOf(S.bls.P)); }); ro.observe(cv); ro.observe($('#fc')); }
+
+{ // a shorter search prompt when the box is narrow
+  const q = $('#q'), full = q.placeholder, fit = () => { q.placeholder = q.clientWidth < 560 ? 'Search any star or planet…' : full; };
+  fit(); new ResizeObserver(fit).observe(q);
+}
+$('#evbtn').onclick = () => $('#insp').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+document.addEventListener('keydown', ev => { // "/" jumps to the search box, like most search-heavy sites
+  if (ev.key !== '/' || ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest('input,select,textarea,[contenteditable]')) return;
+  ev.preventDefault(); $('#q').focus(); $('#q').select();
+});
 
 // ------------------------------------------------------------------ boot
 window.ExoHunter = { get state() { return S; }, go, threshold }; // for curious people with the browser console open
